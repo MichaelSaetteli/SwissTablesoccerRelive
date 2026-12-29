@@ -233,6 +233,7 @@ class Pi:
         _git(self.base / "repo.git", "remote", "add", "origin",
              github.dir.as_uri())
         self.broken = set()   # versions that do not start
+        self.failing = set()  # commands with one of these words fail
         self.busy = False
         self.commands = []
         self.now = 0.0
@@ -243,7 +244,10 @@ class Pi:
     def run(self, cmd):
         if cmd[0] in ("git", "tar"):
             return update._command(cmd)
-        self.commands.append(" ".join(map(str, cmd[:3])))
+        text = " ".join(map(str, cmd))
+        self.commands.append(text)
+        if any(word in text for word in self.failing):
+            raise UpdateError(f"{cmd[0]}: kaputt")
         return ""
 
     def sleep(self, seconds):
@@ -334,11 +338,36 @@ def test_power_cut_between_switch_and_proof(pi, github) -> None:
 def test_packages_are_installed_only_when_the_list_changed(pi, github) -> None:
     github.publish("two")
     pi.updater.update()
-    assert any(c.startswith("apt-get install") for c in pi.commands)
+    assert any("apt-get" in c and "install" in c for c in pi.commands)
     pi.commands.clear()
     github.publish("three")
     pi.updater.update()
     assert not any(c.startswith("apt-get") for c in pi.commands)
+
+
+def test_temporary_trouble_does_not_condemn_a_version(pi, github) -> None:
+    good = pi.running()
+    new = github.publish("two")
+    # Mirror down, or the login file is damaged: not the new version's fault.
+    for trouble in ("apt-get", "--check"):
+        pi.failing = {trouble}
+        with pytest.raises(UpdateError):
+            pi.updater.update()
+        assert pi.running() == good
+    pi.failing = set()
+    pi.updater.update()
+    assert pi.running() == new
+
+
+def test_version_that_does_not_load_is_never_switched_on(pi, github) -> None:
+    good = pi.running()
+    bad = github.publish("two")
+    pi.failing = {f"{bad} "}  # its folder, as in "env -C <folder> ..."
+    with pytest.raises(UpdateError):
+        pi.updater.update()
+    pi.failing = set()
+    assert pi.running() == good
+    assert "funktioniert" in pi.updater.update()
 
 
 # -- guided setup -------------------------------------------------------------------

@@ -295,6 +295,14 @@ def test_service_update_and_rollback_with_real_systemd(tmp_path) -> None:
         assert not start_update()
         assert updater.current_sha() == second
 
+        # Neither does one that would run but could never update again.
+        service.write_text(good, encoding="utf-8")
+        with patience.open("a", encoding="utf-8") as fh:
+            fh.write("\nimport does_not_exist\n")
+        publish("no way back")
+        assert not start_update()
+        assert updater.current_sha() == second
+
         # Killed: systemd brings it back.
         _sh("systemctl", "kill", "--signal=KILL", update.SERVICE)
         wait_until(lambda: not answer(), timeout=10)

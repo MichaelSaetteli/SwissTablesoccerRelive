@@ -50,6 +50,12 @@ def _command(cmd: Sequence[str]) -> str:
     return done.stdout.strip()
 
 
+def _sync() -> None:
+    """Everything written so far survives a power cut from here on."""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
 def status_url(config: Path = CONFIG) -> str:
     try:
         port = json.loads(config.read_text(encoding="utf-8")).get("web_port", 80)
@@ -133,6 +139,8 @@ class Updater:
         date = self._run(["git", "-C", str(self.repo), "show", "-s",
                           "--format=%cs", sha])
         (work / "VERSION").write_text(f"{date} {sha[:7]}\n", encoding="utf-8")
+        # A power cut must never leave a complete looking folder of empty files.
+        _sync()
         os.replace(work, target)
         return target
 
@@ -142,15 +150,31 @@ class Updater:
         done = self.base / "packages"
         if wanted == self._read(done):
             return
-        self._run(["apt-get", "update", "-qq"])
-        self._run(["apt-get", "install", "-y", "-qq", *wanted.split()])
+        self._run(["dpkg", "--configure", "-a"])  # after a power cut
+        wait = "DPkg::Lock::Timeout=300"           # the system updates too
+        self._run(["apt-get", "-o", wait, "update", "-qq"])
+        self._run(
+            ["apt-get", "-o", wait, "install", "-y", "-qq", *wanted.split()])
         done.write_text(wanted + "\n", encoding="utf-8")
 
     def check(self, release: Path) -> None:
-        """The new version has to load with the present settings."""
-        self._run(["env", "-C", str(release), "PYTHONDONTWRITEBYTECODE=1",
-                   sys.executable, "-m", "upload_box",
-                   "--config", str(CONFIG), "--check"])
+        """The version has to load with the present settings."""
+        python = ["env", "-C", str(release), "PYTHONDONTWRITEBYTECODE=1",
+                  sys.executable, "-m"]
+        self._run([*python, "upload_box", "--config", str(CONFIG), "--check"])
+        # With a broken updater no later version could ever repair the box.
+        self._run([*python, "upload_box.update", "--help"])
+
+    def _check_new(self, sha: str, old: Optional[str]) -> None:
+        try:
+            self.check(self.releases / sha)
+        except UpdateError:
+            if old is not None:
+                # Does the old one fail too, the settings are the problem and
+                # not the new version: this raises, and nothing is discarded.
+                self.check(self.releases / old)
+            self._discard(sha)
+            raise
 
     def switch(self, sha: str) -> None:
         link = self.base / "current.new"
@@ -205,13 +229,10 @@ class Updater:
             return "Neue Version bereit, wartet auf das Ende der Arbeit"
 
         release = self.unpack(sha)
-        try:
-            self.install_packages(release)
-            self.check(release)
-        except UpdateError:
-            self._discard(sha)
-            raise
+        self.install_packages(release)  # may fail for now: next hour again
+        self._check_new(sha, old)
         self._trial.write_text(f"{sha} {old or ''}\n", encoding="utf-8")
+        _sync()
         self.switch(sha)
         self._prove(sha, old)
         self._prune({sha, old or ""})
