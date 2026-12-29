@@ -132,7 +132,14 @@ def blank_disk(tmp_path):
 
 
 def test_ssd_is_formatted_and_mounted(tmp_path, blank_disk) -> None:
-    uuid = setup.format_ssd(blank_disk)
+    try:
+        uuid = setup.format_ssd(blank_disk)
+    except setup.Stop as exc:
+        looks = [subprocess.run(cmd, capture_output=True, text=True) for cmd in (
+            ["sfdisk", "--dump", blank_disk], ["partx", "--show", blank_disk],
+            ["partx", "--update", blank_disk], ["lsblk", blank_disk],
+            ["sh", "-c", f"ls -l {blank_disk}*; dmesg | tail -5"])]
+        pytest.fail(f"{exc}\n" + "\n".join(d.stdout + d.stderr for d in looks))
     device = Path("/dev/disk/by-uuid") / uuid
     wait_until(device.exists)
     root = tmp_path / "ssd-mount"
@@ -182,7 +189,8 @@ class GLibKeyFile:
             "import sys, json\n"
             "from gi.repository import GLib\n"
             "k = GLib.KeyFile()\n"
-            "k.load_from_data(sys.stdin.read(), -1, GLib.KeyFileFlags.NONE)\n"
+            "text = sys.stdin.read()\n"
+            "k.load_from_data(text, len(text.encode()), GLib.KeyFileFlags.NONE)\n"
             f"print(json.dumps({call}))\n")
         try:
             return json.loads(subprocess.run(
@@ -221,6 +229,9 @@ def test_service_update_and_rollback_with_real_systemd(tmp_path) -> None:
     github = tmp_path / "github"
     shutil.copytree(REPO, github, ignore=shutil.ignore_patterns(".git", ".venv"))
     (github / "deploy/box/packages.txt").write_text("python3-flask\n")
+    patience = github / "upload_box/update.py"
+    patience.write_text(patience.read_text(encoding="utf-8").replace(
+        "HEALTH_SECONDS = 90.0", "HEALTH_SECONDS = 15.0"), encoding="utf-8")
 
     def git(*args) -> str:
         return _sh("git", "-C", github, "-c", "user.name=t",

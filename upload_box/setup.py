@@ -252,7 +252,7 @@ def connect_tailscale() -> None:
         raise Stop(
             "Tailscale ist nicht verbunden. Steht oben «tags are invalid or "
             "not permitted», fehlt die Regel für die Box in Tailscale: "
-            "docs/UPLOAD_BOX.md, Abschnitt «Tailscale».")
+            "docs/UPLOAD_BOX_INSTALLATION.md, Abschnitt «Tailscale».")
     say("Verbunden.")
 
 

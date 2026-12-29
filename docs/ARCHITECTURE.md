@@ -92,7 +92,7 @@ Danach, von Hand im Tab System: Archivieren auf /volume2 (Kap. 8).
 
 ## 3. Web-Endpoints
 
-**Fast alle `/api/*` und `/download/*` Routen erfordern den `<discipline>` Pfad-Parameter**, Aufrufe ohne ihn (z.B. `GET /api/state`) liefern 404. Ausnahmen sind `/api/storage` und der Karten-Upload unter `/api/upload/*`.
+**Fast alle `/api/*` und `/download/*` Routen erfordern den `<discipline>` Pfad-Parameter**, Aufrufe ohne ihn (z.B. `GET /api/state`) liefern 404. Ausnahmen sind `/api/storage`, `/api/box/status` und der Karten-Upload unter `/api/upload/*`.
 
 `<discipline>` ist immer entweder `Doppel` oder `Einzel` (case-sensitive). Andere Werte → 404 `{"error":"unknown discipline"}`.
 
@@ -133,6 +133,7 @@ Alle mit Login. `<d>` = `<discipline>`.
 | GET | `/api/pipeline/<d>/control` | Ist die Pipeline angehalten? |
 | GET / PATCH / POST | `/api/jobs/<d>`, `/<run_id>`, `/<run_id>/restart`, `/bulk-restart` | Läufe auflisten, priorisieren, neu starten |
 | GET | `/api/storage` | Speicherplatz der Volumes |
+| GET / POST | `/api/box/status` | Stand der Upload-Box: letzte Meldung lesen / melden (nur Datei, keine DB) |
 | POST | `/api/tiering/<d>`, `/api/tiering/<d>/sweep` | Auf HDD auslagern / Abgelaufenes löschen |
 | POST | `/api/archive/<d>/plan`, `/execute` | Archiv planen / ausführen |
 | GET | `/api/archives/<d>` | Archiv-Verlauf |
