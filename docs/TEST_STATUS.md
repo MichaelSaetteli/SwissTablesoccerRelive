@@ -1,145 +1,84 @@
 # Test-Status
 
-Stand: 2026-05-19, Branch `claude/read-briefing-start-build-2wOz7`,
-163 Tests, alle grün. Full log in `install_logs/pytest_initial.log`.
+Stand: 29.12.2026, Branch `chore/etappe1-zusammenfuehren` (alle Arbeits-Branches
+zusammengeführt, siehe [`KONZEPT.md`](KONZEPT.md), Etappe 1).
 
----
+## Ergebnis
 
-## Übersicht
+Insgesamt **515 Tests**, davon 5 End-to-End-Tests mit echtem FFmpeg.
 
-| Test-Bucket | Files | Tests | Status |
-|---|---|---|---|
-| Pipeline (FFmpeg, Move, Organize, Rename, Filename) | 5 | 53 | ✅ |
-| Watcher (Status, Pipeline-Runner, Folder-Watcher) | 3 | 25 | ✅ |
-| YouTube (Metadata-Builder, Upload-Status, Uploader) | 3 | 25 | ✅ |
-| Web (Flask Test-Client) | 1 | 34 | ✅ |
-| Optimierungen + App-Main | 2 | 17 | ✅ |
-| Save-Config-Round-Trip | 1 | 4 | ✅ |
-| **End-to-End (echtes FFmpeg)** | 3 | 5 | ✅ |
-| **Total** | **18** | **163** | **alle grün** |
+| Umgebung | Ergebnis |
+|---|---|
+| GitHub Actions, Linux, Python 3.11 (wie im Container), mit FFmpeg | 491 grün, 0 rot, 24 nicht gelaufen (PySide6 fehlt dort) |
+| GitHub Actions, Linux, Python 3.9, mit FFmpeg | 491 grün, 0 rot, 24 nicht gelaufen (PySide6 fehlt dort) |
+| Lokal, Windows 11, Python 3.13, mit FFmpeg und PySide6 | 503 grün, 12 rot aus Plattform-Gründen (unten) |
 
----
+Die 24 Tests der Programmoberfläche (`test_client_ui.py`,
+`test_client_dcim_dialog.py`) laufen auf GitHub nicht, weil dort PySide6 fehlt.
+Sie sind lokal gelaufen.
 
-## Was Auftrag 3a gefunden hat
+Die 12 Tests, die im Juni mangels FFmpeg rot waren (`test_restart_flow.py`,
+`test_m2_api.py`, `test_dashboard_api.py`), laufen jetzt mit echtem FFmpeg und
+sind grün.
 
-**Initiale Baseline (vor Auftrag 3):** 158 Tests, alle grün — keine
-kaputten Tests in `tests/`. Auftrag 3a hatte sich damit erübrigt; es
-gab nichts zu reparieren.
+## Rot unter Windows, grün unter Linux
 
-**Aber:** das E2E-Test-Framework aus Auftrag 3d hat einen echten Bug
-in der Atomic-Output-Logik aufgedeckt (Commit `f6f97db`). FFmpeg konnte
-das Ausgabeformat nicht ableiten weil die Partial-Datei mit `.partial`
-statt `.mp4` endet:
+Kein Fehler im Produkt. Der Server läuft nur unter Linux.
 
+| Tests | Grund |
+|---|---|
+| `test_client_manager.py` (5), `test_client_ui.py` (1) | Die Tests spielen Karten als Ordner `E01` nach. Unter Windows liest der Code den echten Namen des Laufwerks. Mit der Linux-Leseart sind alle 34 Tests der zwei Dateien auch unter Windows grün. |
+| `test_upload_paths.py` (2), `test_upload_service.py` (1), `test_config_loader.py` (1) | Die Tests prüfen `/volume2/...`; Windows macht daraus `\volume2\...`. |
+| `test_web_app.py::test_upload_endpoint_uses_injected_runner` | Windows sperrt die Status-Datei, während sie gelesen wird. Hängt vom Zeitpunkt ab. |
+| `test_app_main.py::test_resolve_data_dir_falls_back_to_repo_config` | Verlangt, dass der Ordner genau `SwissTablesoccerRelive` heisst. Scheitert in jeder Arbeitskopie mit anderem Namen. |
+
+## Tests laufen lassen
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt -r requirements-client.txt
+pytest                      # alles, braucht ffmpeg und ffprobe im PATH
+pytest tests/e2e/           # nur End-to-End
 ```
-Unable to choose an output format for '.../E2eTest Doppel.mp4.partial';
-use a standard extension for the filename or specify the format manually.
-```
 
-**Fix** (siehe `pipeline/merge_ffmpeg.py:merge_folder`):
-* Partial-Filename ist jetzt `.<stem>.partial.mp4` (statt `.<name>.partial`)
-* Hidden-Dot-Prefix bleibt, `.mp4`-Suffix erlaubt FFmpeg-Auto-Detection
-* Unit-Test entsprechend angepasst (`test_merge_ffmpeg.py`)
+Ohne Bildschirm zusätzlich `QT_QPA_PLATFORM=offscreen` setzen.
 
-Dieser Bug wäre in Produktion erst beim ersten echten Pipeline-Run
-aufgefallen (1-2 TB Daten investieren, dann Fehler). Genau das was
-E2E-Tests einfangen sollen.
+## Was läuft wo
 
----
-
-## Test-Strategie (was läuft wo)
-
-| Test-Typ | Was getestet | Externe Abhängigkeiten | CI? |
+| Test-Typ | Was getestet | Braucht | Auf GitHub? |
 |---|---|---|---|
-| Unit (`tests/test_*.py`) | Module einzeln, FakeRunner für FFmpeg, FakeYouTubeService | keine | ✅ ja, bei jedem Push |
-| E2E (`tests/e2e/test_*.py`) | Volle Pipeline + Upload-Flow | echter FFmpeg, ~17 KB Fixture-MP4 | ❌ manuell (lokal oder NAS) |
-| Smoke-Import | Jedes Modul importierbar | keine | ✅ separater Job |
-| docker-compose validate | Syntax + Schema | docker | ✅ separater Job |
-| Shellcheck `bench_io.sh` | Warnings only | shellcheck | ✅ separater Job |
+| Unit (`tests/test_*.py`) | Module einzeln, YouTube nachgebildet, FFmpeg teils nachgebildet, teils echt | FFmpeg für `test_restart_flow`, `test_m2_api`, `test_dashboard_api` | ja, bei jedem Push |
+| E2E (`tests/e2e/`) | ganze Pipeline und Upload-Ablauf | FFmpeg, Testclip im Repo (17 KB) | ja, bei jedem Push |
+| Oberfläche des Windows-Programms | Fenster ohne Bildschirm | PySide6 | nein |
+| Import jedes Moduls, `docker-compose.yml` prüfen | Syntax | Docker | ja, eigener Job |
 
-E2E-Tests laufen **nicht in CI** weil:
-1. Sie brauchen FFmpeg im PATH (in CI installierbar, ja, aber langsam)
-2. Sie testen echte Datei-Operationen, kein Code-Pfad-Issue
-3. Sie sollen *vor jedem Release* manuell laufen, nicht bei jedem Branch-Push
+## Tests pro Bereich
 
----
-
-## Tests pro Modul
-
-### `pipeline/` — Engine
-
-| File | Tests | Was abgedeckt ist |
+| Bereich | Dateien | Tests |
 |---|---|---|
-| `test_config_loader.py` | 17 | Schema-Validation, Filename-Builder, Split-Folder-Schema (Option B), Edge-Cases |
-| `test_movefiles.py` | 5 | File/Dir-Move, atomarer Fast-Path, EXDEV-Fallback |
-| `test_organize_folders.py` | 8 | Chunk-Splitting, Erhalt von Reihenfolge, Edge-Cases |
-| `test_rename_mp4.py` | 7 | `video_NNN.mp4`-Schema, Idempotenz, Kollisions-Sicherheit (2-Phasen-Rename) |
-| `test_merge_ffmpeg.py` | 11 | FFmpeg-Concat, parallel via ThreadPoolExecutor, atomarer `.partial`-Rename, Concat-List-Cleanup |
-| `test_save_config.py` | 4 | Round-Trip via `save_config`, atomarer Write, Trailing-Newline |
+| `pipeline/`: Config samt INV-1, Verschieben, Aufteilen, Umbenennen, Zusammenfügen | `test_config_loader`, `test_save_config`, `test_movefiles`, `test_organize_folders`, `test_rename_mp4`, `test_merge_ffmpeg` | 61 |
+| `watcher/`: Runner, Neustart, Steuerung, Schätzung, Speicherplatz, Speedtest | `test_pipeline_runner`, `test_restart_flow`, `test_folder_watcher`, `test_status`, `test_control`, `test_storage_watcher`, `test_speedtest`, `test_estimates`, `test_estimate_service` | 73 |
+| `archive/`: Archiv samt Originalen, Auslagerung, Aufbewahrungsfrist | `test_archiver`, `test_archive_service`, `test_tiering`, `test_tiering_scheduler`, `test_tiering_service` | 32 |
+| `web/` und `db/` | `test_web_app`, `test_dashboard_api`, `test_m2_api`, `test_app_main`, `test_db`, `test_optimizations`, `test_dockerfile` | 87 |
+| `youtube/` | `test_metadata_builder`, `test_upload_status`, `test_upload_throughput`, `test_youtube_uploader` | 37 |
+| Karten-Upload, Server (`upload_staging/`) | `test_upload_api`, `test_upload_atomic_handoff`, `test_upload_db`, `test_upload_manifest`, `test_upload_paths`, `test_upload_service` | 59 |
+| Karten-Upload, Client (`upload_client/`) | `test_client_*`, `test_prepare_card` | 161 |
+| End-to-End | `tests/e2e/` | 5 |
 
-### `watcher/` — Orchestrator
+## Behoben am 29.12.2026
 
-| File | Tests | Was abgedeckt ist |
-|---|---|---|
-| `test_status.py` | 12 | `JsonStatusFile` Base + `StatusWriter`, Log-Tail-Cap, Lifecycle (`begin_run`/`finish_run`/`fail_run`) |
-| `test_pipeline_runner.py` | 8 | End-to-End-Pipeline mit Mock-FFmpeg, Split-Folder-Handling, Per-Disziplin-Lock, Disk-Full-Abort |
-| `test_folder_watcher.py` | 7 | `QuiescenceDetector`-Timer mit `FakeTimer`, `check_and_trigger`, `_on_event`-Reschedule |
+* **GitHub meldete rote Tests als grün.** Die Ausgabe von `pytest` lief durch
+  `tee`, dabei ging der Fehlercode verloren. Jetzt mit `pipefail`. Frühere grüne
+  Haken auf GitHub sind darum kein Beweis.
+* **Python 3.9 gab es auf dem neuen GitHub-System nicht mehr.** Der Job ist auf
+  `ubuntu-24.04` festgelegt.
+* **Wackliger Test** `test_bulk_restart_schedules_each`: startete, während der
+  Hintergrund-Lauf des vorherigen Tests noch die Sperre hielt.
 
-### `youtube/` — Upload
+## Lücken
 
-| File | Tests | Was abgedeckt ist |
-|---|---|---|
-| `test_metadata_builder.py` | 12 | Placeholder-Safety (`safe_format`), `extract_kamera`, Context-Building, Title-Truncate |
-| `test_upload_status.py` | 8 | `UploadStatusWriter`-Lifecycle, durable=False Optimierung, Progress-Tracking |
-| `test_youtube_uploader.py` | 5 | `FakeYouTubeService` mit chained API, Resumable-Upload-Loop, Playlist-Logik, Error-Path |
-
-### `web/` — Flask
-
-`test_web_app.py` (34 Tests):
-* Auth-Flow: Login-Redirect, 401 für `/api/*`, 401 für `/download/*`, Logout
-* `/api/state/<discipline>` Combined-Poll
-* `/api/run/<discipline>` async-Trigger
-* `/api/upload/<discipline>` mit injizierten Runner
-* `/api/filename-config/<discipline>` GET + POST + Unknown-Key-Rejection
-* `/api/youtube-config/<discipline>` GET + POST + Whitespace-Strip
-* `/download/<d>/<file>` und `/download/<d>/all.zip` (ZIP-Stream)
-* Path-Traversal-Protection (`../secret.mp4` → 404)
-* Disabled-Discipline → 409
-* Unknown-Discipline → 404
-
-### `tests/e2e/` — End-to-End
-
-| File | Tests | Was abgedeckt ist |
-|---|---|---|
-| `test_roundtrip_doppel.py` | 2 | Echter FFmpeg-Concat (3 Clips → ~9 s), Split-Folder mit 26 Clips → 2 Part-Outputs |
-| `test_roundtrip_einzel.py` | 2 | Selbes für Einzel + Isolation-Check (Doppel-Outputs gehen nicht in Einzel-Output-Dir) |
-| `test_youtube_mock.py` | 1 | Full pipeline run → mocked YouTube-Upload (Playlist-Creation + Video-Insert + Playlist-Items) |
-
-Fixture: `tests/e2e/fixtures/sample_clip.mp4`, 17 KB, 3 s blau-Audio-Pieper.
-
----
-
-## Coverage (approximativ)
-
-* `pipeline/` ~95 % Line-Coverage (alle Pfade ausser EXDEV-Fallback in CI)
-* `watcher/` ~90 % (RECEIVE-Watchdog-Pfad ohne CI-Trigger)
-* `youtube/` ~85 % (real-OAuth-Flow nicht in CI)
-* `web/` ~90 % (alle Routen, alle Auth-Pfade)
-
-Genaue Werte: `pytest --cov` Output via CI Artefakt `test-results-py3.11`.
-
----
-
-## Lücken (TODO für Auftrag 3b später)
-
-Was *nicht* getestet ist:
-
-* **Performance-Metriken-Logging** (kommt mit Auftrag 4 — Dashboard)
-* **Archivierung + Checksumme** (kommt mit Auftrag 5)
-* **Echter YouTube-OAuth-Refresh-Path** (würde Quota verbrauchen, nur manuell)
-* **Watchdog-Observer auf echtem Filesystem** (E2E manuell; in CI nicht
-  zuverlässig wegen Inotify-Latenz)
-* **Concurrent Doppel+Einzel-Pipelines parallel** — wir testen Lock-
-  Verhalten, aber nicht echte Zwei-Threads-im-gleichen-Prozess-Last
-
-Diese Lücken sind dokumentiert, nicht kritisch für den Release.
+* Kein Test prüft die Reihenfolge Auslagern vor Archivieren. Heute gehen dabei
+  Originale verloren ([`ARCHITECTURE.md`](ARCHITECTURE.md) §8).
+* Der Durchlauf Karte → Freigabe → Video → YouTube → Archiv ist nie mit echtem
+  Material am Stück bestätigt.
+* Echte Anmeldung bei YouTube, echter Watchdog auf dem Dateisystem der NAS sowie
+  Doppel und Einzel gleichzeitig sind nicht automatisch getestet.
