@@ -1,0 +1,10 @@
+python3
+python3-flask
+python3-waitress
+python3-requests
+network-manager
+exfatprogs
+curl
+cage
+chromium
+fonts-inter

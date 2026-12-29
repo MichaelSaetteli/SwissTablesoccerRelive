@@ -1,0 +1,12 @@
+{
+  "storage_root": "/mnt/sts-ssd",
+  "mount_base": "/run/sts-upload-box/cards",
+  "max_parallel_cards": 4,
+  "poll_seconds": 1.5,
+  "min_free_gb": 5,
+  "require_storage_mount": true,
+  "server_url": "http://relive-nas:8080",
+  "credentials_file": "/etc/sts-upload-box/credentials.json",
+  "name": "Upload-Box",
+  "web_port": 80
+}

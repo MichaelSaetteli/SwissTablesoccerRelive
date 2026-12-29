@@ -676,7 +676,72 @@
     setInterval(pollStorage, 10000);
     loadArchives();
     setInterval(loadArchives, POLL_MS);
+    pollBox();
+    setInterval(pollBox, 10000);
   });
+
+  // ----- Upload box (reports itself every 30 s) ---------------------------
+  const BOX_UPLOAD_LABELS = {
+    queued: "wartet", uploading: "läuft", held: "angehalten", done: "auf der NAS",
+  };
+
+  async function pollBox() {
+    try {
+      const res = await fetch("/api/box/status", { credentials: "same-origin" });
+      if (res.ok) renderBox((await res.json()).box);
+    } catch (e) { console.warn("box poll failed", e); }
+  }
+
+  function renderBox(box) {
+    const root = document.querySelector('[data-field="box"]');
+    if (!root) return;
+    const field = (name) => root.querySelector(`[data-field="${name}"]`);
+    const title = field("box_headline");
+    const table = field("box_cards");
+    if (!box) {
+      title.textContent = "Noch keine Box gemeldet.";
+      delete title.dataset.level;
+      field("box_text").textContent = "";
+      field("box_seen").textContent = "";
+      field("box_notices").replaceChildren();
+      table.hidden = true;
+      return;
+    }
+    const report = box.report;
+    const p = report.progress;
+    const ago = fmtDuration(box.age_seconds);
+    // An old report must not look like the present state.
+    title.textContent = box.silent
+      ? `Meldet sich seit ${ago} nicht` : String(report.headline.title || "");
+    title.dataset.level = box.silent ? "red" : String(report.headline.level || "");
+    field("box_text").textContent =
+      `${p.cards_copied || 0} von ${p.cards || 0} Karten kopiert, ` +
+      `${p.cards_uploaded || 0} hochgeladen` +
+      (p.seconds_left ? `, noch etwa ${fmtDuration(p.seconds_left)}` : "");
+    field("box_seen").textContent = box.silent
+      ? "Ausgeschaltet oder ohne Verbindung. Unten steht der letzte bekannte Stand."
+      : `Zuletzt gemeldet vor ${ago}. Version ${report.version || "unbekannt"}.`;
+    field("box_notices").replaceChildren(...report.notices.map((text) => {
+      const li = document.createElement("li");
+      li.textContent = String(text);
+      return li;
+    }));
+    table.hidden = report.cards.length === 0;
+    table.querySelector("tbody").replaceChildren(
+      ...report.cards.map((card) => {
+        const row = document.createElement("tr");
+        [
+          card.name, card.message,
+          BOX_UPLOAD_LABELS[card.upload] || "--", fmtBytes(Number(card.bytes) || 0),
+        ].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          row.append(cell);
+        });
+        if (card.color === "red") row.children[1].className = "box-red";
+        return row;
+      }));
+  }
 
   // ----- Storage banner + System tab -------------------------------------
   async function pollStorage() {

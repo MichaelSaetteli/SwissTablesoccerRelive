@@ -1,0 +1,9 @@
+[Unit]
+Description=STS-Upload-Box: look for a new version every hour
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1h
+
+[Install]
+WantedBy=timers.target

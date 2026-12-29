@@ -33,7 +33,7 @@ from flask import (
 
 from pipeline.config_loader import PipelineConfig, load_config
 
-from . import services
+from . import box_status, services
 from .auth import (
     SESSION_KEY,
     check_credentials,
@@ -524,6 +524,36 @@ def _conn_for_uploads():
         if cfg.source_path is not None:
             return open_db(cfg.source_path.parent / "runs.db")
     return None
+
+
+# ---- Upload box: its status report ----
+
+def _box_status_dir() -> Optional[Path]:
+    for cfg in _configs().values():
+        if cfg.source_path is not None:
+            return cfg.source_path.parent
+    return None
+
+
+@api_bp.route("/box/status", methods=["GET", "POST"])
+@login_required
+def api_box_status():
+    """The box posts its state every 30 s, the System tab reads it."""
+    data_dir = _box_status_dir()
+    if data_dir is None:
+        return jsonify({"error": "no discipline configured"}), 503
+    if request.method == "GET":
+        return jsonify({"box": box_status.load(data_dir)})
+
+    # The app-wide limit is made for videos; a report is a few kilobytes.
+    length = request.content_length
+    if length is None or length > box_status.MAX_REPORT_BYTES:
+        return jsonify({"error": "report too large"}), 413
+    report = request.get_json(silent=True)
+    if not box_status.is_valid(report):
+        return jsonify({"error": "invalid report"}), 400
+    box_status.save(data_dir, report)
+    return jsonify({"ok": True})
 
 
 @api_bp.route("/upload/active-tournament", methods=["GET"])

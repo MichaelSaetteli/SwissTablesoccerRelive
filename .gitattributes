@@ -1,0 +1,2 @@
+# These files run on Linux: a CR at the line end would break them.
+deploy/box/** text eol=lf

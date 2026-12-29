@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WLAN einrichten</title>
+  <link rel="stylesheet" href="/static/status.css">
+  <link rel="stylesheet" href="/static/wifi.css">
+</head>
+<body>
+  <header class="signal" id="signal" data-level="idle" role="status">
+    <h1 id="title">WLAN wählen</h1>
+    <p id="text">Netze werden gesucht.</p>
+  </header>
+
+  <main>
+    <ul class="networks" id="networks" aria-label="Gefundene Netze"></ul>
+
+    <form class="secret" id="secret" hidden>
+      <label for="password">Passwort</label>
+      <input id="password" type="text" maxlength="64" autocomplete="off"
+             autocapitalize="off" spellcheck="false" inputmode="none">
+      <div class="keys" id="keys" aria-label="Tastatur"></div>
+      <button class="go" id="go" type="submit">Verbinden</button>
+    </form>
+  </main>
+
+  <footer>
+    <button id="back" type="button">Zurück</button>
+    <button id="again" type="button">Neu suchen</button>
+  </footer>
+  <script src="/static/wifi.js"></script>
+</body>
+</html>

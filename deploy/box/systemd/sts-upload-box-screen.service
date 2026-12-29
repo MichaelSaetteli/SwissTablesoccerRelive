@@ -1,0 +1,33 @@
+[Unit]
+Description=STS-Upload-Box: status page on the touch display
+# After https://github.com/cage-kiosk/cage/wiki/Starting-Cage-on-boot-with-systemd
+After=systemd-user-sessions.service plymouth-quit-wait.service dbus.socket systemd-logind.service getty@tty1.service sts-upload-box.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+Before=graphical.target
+ConditionPathExists=/dev/tty0
+StartLimitIntervalSec=0
+
+[Service]
+User=sts-screen
+PAMName=login
+# The browser would show an error page and stay there.
+ExecStartPre=/bin/sh -c 'until curl -fs -o /dev/null http://127.0.0.1/; do sleep 1; done'
+TimeoutStartSec=infinity
+# The profile lives in memory: no wear on the system card, nothing left over.
+RuntimeDirectory=sts-upload-box-screen
+ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --ozone-platform=wayland --user-data-dir=/run/sts-upload-box-screen --no-first-run --noerrdialogs --disable-session-crashed-bubble --disable-pinch --overscroll-history-navigation=0 --password-store=basic --lang=de-CH http://127.0.0.1/
+Restart=always
+RestartSec=3
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+
+[Install]
+WantedBy=graphical.target

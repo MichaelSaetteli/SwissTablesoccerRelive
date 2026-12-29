@@ -68,6 +68,7 @@ db/             SQLite: Turniere, Läufe, Steuerung, Schätzungen, Upload-Karten
 archive/        Archivierung (SHA-256) + Auslagerung SSD -> HDD
 upload_staging/ Server-Seite des Karten-Uploads (/api/upload/*)
 upload_client/  Windows-Programm für Operatoren, wird durch die Upload-Box abgelöst
+upload_box/     Upload-Box auf dem Raspberry Pi: Karten einlesen, an die NAS senden
 scripts/        Ops-Tools: bench_io.sh (Hardware-Benchmark), Demo-Upload
 tests/          pytest (kein Internet)
 tests/e2e/      End-to-End-Tests (echtes FFmpeg, fake YouTube-Service)

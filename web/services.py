@@ -615,8 +615,8 @@ def _confirmed_archive_dirs(
 ) -> List[Path]:
     """Archive folders whose latest run for this discipline succeeded.
 
-    Only the latest run per folder counts: a later failed or still running
-    one may have overwritten files there. Runs that found no files changed
+    Only the latest run per folder counts: if a later one failed or is
+    still running, the folder is in doubt. Runs that found no files changed
     nothing and are ignored. Folders inside the staging root are no
     permanent archive (the sweep deletes them) and never count.
     """
