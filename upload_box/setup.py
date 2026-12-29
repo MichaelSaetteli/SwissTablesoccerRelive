@@ -27,7 +27,9 @@ RELIVE_PORT = 8080
 WIPE_WORD = "FORMATIEREN"  # typeable on any keyboard layout
 STEPS = 6
 
-_LSBLK = "PATH,TYPE,TRAN,RM,SIZE,MODEL,FSTYPE,LABEL,UUID,MOUNTPOINTS"
+# NAME is what makes lsblk nest partitions below their disk. Without it a disk
+# would look unused although one of its partitions is mounted.
+_LSBLK = "NAME,PATH,TYPE,TRAN,RM,SIZE,MODEL,FSTYPE,LABEL,UUID,MOUNTPOINTS"
 
 
 class Stop(Exception):
@@ -147,8 +149,9 @@ def describe(disk: Dict[str, Any]) -> str:
     return f"{text}, darauf: {names}"
 
 
-def list_disks() -> List[Dict[str, Any]]:
-    return json.loads(run("lsblk", "--json", "--bytes", "-o", _LSBLK))["blockdevices"]
+def list_disks(*only: str) -> List[Dict[str, Any]]:
+    out = run("lsblk", "--json", "--bytes", "-o", _LSBLK, *only)
+    return json.loads(out)["blockdevices"]
 
 
 def format_ssd(disk: str) -> str:
@@ -167,8 +170,7 @@ def _wait_for_partition(disk: str, seconds: float = 20) -> str:
     end = time.monotonic() + seconds
     while True:
         subprocess.run(["udevadm", "settle"])
-        entry = json.loads(run("lsblk", "--json", "-o", "PATH,TYPE", disk))
-        parts = [p["path"] for p in _walk(entry["blockdevices"][0])
+        parts = [p["path"] for d in list_disks(disk) for p in _walk(d)
                  if p["type"] == "part"]
         if parts:
             return parts[0]

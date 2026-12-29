@@ -135,11 +135,7 @@ def test_ssd_is_formatted_and_mounted(tmp_path, blank_disk) -> None:
     try:
         uuid = setup.format_ssd(blank_disk)
     except setup.Stop as exc:
-        looks = [subprocess.run(cmd, capture_output=True, text=True) for cmd in (
-            ["sfdisk", "--dump", blank_disk], ["partx", "--show", blank_disk],
-            ["partx", "--update", blank_disk], ["lsblk", blank_disk],
-            ["sh", "-c", f"ls -l {blank_disk}*; dmesg | tail -5"])]
-        pytest.fail(f"{exc}\n" + "\n".join(d.stdout + d.stderr for d in looks))
+        pytest.fail(f"{exc}\n{_sh('lsblk', blank_disk)}")
     device = Path("/dev/disk/by-uuid") / uuid
     wait_until(device.exists)
     root = tmp_path / "ssd-mount"
@@ -148,6 +144,10 @@ def test_ssd_is_formatted_and_mounted(tmp_path, blank_disk) -> None:
     try:
         assert os.path.ismount(root)
         assert mounted_device(root) == device_number(device)
+        # Mounted: the setup must recognise it, and never offer to wipe it.
+        (disk,) = setup.list_disks(blank_disk)
+        assert setup.prepared_ssd([disk]) == uuid
+        assert setup.ssd_candidates([{**disk, "type": "disk", "tran": "usb"}]) == []
         (root / "x").write_text("x")
         storage.ensure()  # already there: must not mount a second time
         assert _sh("findmnt", "-rn", "-o", "TARGET").split().count(str(root)) == 1
