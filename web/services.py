@@ -378,6 +378,21 @@ def list_tournaments_for(config: PipelineConfig) -> List[Dict[str, object]]:
     return [t.to_dict() for t in list_tournaments(conn)]
 
 
+_INT_TOURNAMENT_FIELDS = (
+    "max_workers", "expected_cards_doppel", "expected_cards_einzel",
+)
+
+
+def _coerce_int_fields(clean: Dict[str, object]) -> None:
+    """Coerce numeric tournament fields to int; drop unparseable ones."""
+    for key in _INT_TOURNAMENT_FIELDS:
+        if key in clean:
+            try:
+                clean[key] = int(clean[key])  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                del clean[key]
+
+
 def create_tournament_for(
     config: PipelineConfig, payload: Dict[str, object],
 ) -> Optional[Dict[str, object]]:
@@ -392,13 +407,10 @@ def create_tournament_for(
         return None
     allowed = ("date", "location", "organizer", "disciplines",
                "youtube_channel", "visibility_default", "video_prefix",
-               "description_template", "tags", "max_workers")
+               "description_template", "tags", "max_workers",
+               "expected_cards_doppel", "expected_cards_einzel")
     clean = {k: payload[k] for k in allowed if k in payload}
-    if "max_workers" in clean:
-        try:
-            clean["max_workers"] = int(clean["max_workers"])
-        except (TypeError, ValueError):
-            del clean["max_workers"]
+    _coerce_int_fields(clean)
     t = create_tournament(conn, name, **clean)
     return t.to_dict()
 
@@ -413,13 +425,10 @@ def update_tournament_for(
     conn = open_db(db_path)
     allowed = ("name", "date", "location", "organizer", "disciplines",
                "youtube_channel", "visibility_default", "video_prefix",
-               "description_template", "tags", "max_workers")
+               "description_template", "tags", "max_workers",
+               "expected_cards_doppel", "expected_cards_einzel")
     clean = {k: payload[k] for k in allowed if k in payload}
-    if "max_workers" in clean:
-        try:
-            clean["max_workers"] = int(clean["max_workers"])
-        except (TypeError, ValueError):
-            del clean["max_workers"]
+    _coerce_int_fields(clean)
     updated = update_tournament(conn, tournament_id, **clean)
     return updated.to_dict() if updated else None
 
@@ -757,6 +766,20 @@ def get_storage_snapshot(volume_paths: List[Path]) -> Dict[str, object]:
 
 # ---- Archive --------------------------------------------------------------
 
+def _archive_sources_for(config: PipelineConfig) -> Dict[str, Dict[str, Path]]:
+    # work_ holds the originals after the pipeline's eingang->work move;
+    # without it the archive would miss every original from a completed
+    # run. eingang_ stays in the plan as a safety net for runs that were
+    # aborted before the move (originals still sit there).
+    return {
+        config.discipline: {
+            "eingang": config.paths.eingang,
+            "work":    config.paths.work,
+            "output":  config.paths.output,
+        },
+    }
+
+
 def build_archive_plan_for(
     config: PipelineConfig,
     *,
@@ -774,12 +797,7 @@ def build_archive_plan_for(
     if t is None:
         return None
 
-    sources = {
-        config.discipline: {
-            "eingang": config.paths.eingang,
-            "output":  config.paths.output,
-        },
-    }
+    sources = _archive_sources_for(config)
     try:
         plan = build_archive_plan(
             tournament_name=t.name,
@@ -818,12 +836,7 @@ def start_archive_async(
         t = get_tournament(conn, tournament_id)
         if t is None:
             return
-        sources = {
-            config.discipline: {
-                "eingang": config.paths.eingang,
-                "output":  config.paths.output,
-            },
-        }
+        sources = _archive_sources_for(config)
         try:
             plan = build_archive_plan(
                 tournament_name=t.name,
