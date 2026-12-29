@@ -5,6 +5,8 @@
 1. [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) — aktueller Stand, offene PRs, was als nächstes ansteht, Mistakes-not-to-repeat
 2. [`docs/INVARIANTS.md`](docs/INVARIANTS.md) — Regeln die NICHT zur Diskussion stehen (Volume-Layout, Privacy-Default, Stream-Copy, ETxx-Konvention)
 
+3. [`docs/KONZEPT.md`](docs/KONZEPT.md) — Konzept vom Dezember 2026: Etappen, Upload-Box, offene Entscheide
+
 Danach erst loslegen — sonst werden Reibungspunkte aus früheren Sessions wiederholt (es gibt eine konkrete Liste in SESSION_HANDOFF §7).
 
 ## ⚠️ VOR JEDER ARCHITEKTUR- ODER KONFIGURATIONS-ENTSCHEIDUNG: [`docs/INVARIANTS.md`](docs/INVARIANTS.md) lesen.
@@ -37,7 +39,9 @@ Fachliches Briefing: [`PROJEKT_BRIEFING.md`](PROJEKT_BRIEFING.md).
 * **watchdog** für Folder-Watcher (event-driven Quiescence-Detection)
 * **FFmpeg** für Stream-Copy concat (kein Re-Encoding)
 * **google-api-python-client** + **google-auth-oauthlib** für YouTube
-* **pytest** für Tests (158 Unit-Tests + 5 E2E-Tests, alle ohne externe Abhängigkeiten)
+* **SQLite** (`runs.db` neben den Configs) für Turniere, Läufe und Upload-Karten
+* **pytest** für Tests (Zahlen und Stand: [`docs/TEST_STATUS.md`](docs/TEST_STATUS.md))
+* **PySide6** nur für das Windows-Programm (`upload_client/ui/`), wird nicht weiterentwickelt
 * **Docker** + **Container Manager** auf Synology DSM 7.2+
 * Vanilla JS für das Frontend (kein Framework, ein einziger Poll alle 3 s)
 
@@ -56,24 +60,30 @@ Fachliches Briefing: [`PROJEKT_BRIEFING.md`](PROJEKT_BRIEFING.md).
 ## Projektstruktur
 
 ```
-pipeline/       FFmpeg-Engine + atomare File-Operationen
-watcher/        Folder-Watcher + Pipeline-Runner + Status-Persistenz
-web/            Flask-Web-Interface (Login, 2 Tabs, Status, Forms, Download)
+pipeline/       FFmpeg-Engine + atomare File-Operationen + Config mit INV-1-Prüfung
+watcher/        Folder-Watcher, Pipeline-Runner, Speicherplatz, Auslagerung, Speedtest
+web/            Flask-Web-Interface (Tabs Doppel, Einzel, Turniere, System) + JSON-API
 youtube/        YouTube Data API integration + OAuth 2.0
-scripts/        Ops-Tools: bench_io.sh (Hardware-Benchmark)
-tests/          158 Unit-Tests (pytest, kein Internet, kein FFmpeg)
-tests/e2e/      5 End-to-End-Tests (echtes FFmpeg, fake YouTube-Service)
-docs/           ARCHITECTURE.md, YOUTUBE_SETUP.md, TEST_STATUS.md
+db/             SQLite: Turniere, Läufe, Steuerung, Schätzungen, Upload-Karten
+archive/        Archivierung (SHA-256) + Auslagerung SSD -> HDD
+upload_staging/ Server-Seite des Karten-Uploads (/api/upload/*)
+upload_client/  Windows-Programm für Operatoren, wird durch die Upload-Box abgelöst
+scripts/        Ops-Tools: bench_io.sh (Hardware-Benchmark), Demo-Upload
+tests/          pytest (kein Internet)
+tests/e2e/      End-to-End-Tests (echtes FFmpeg, fake YouTube-Service)
+docs/           KONZEPT, ARCHITECTURE, INVARIANTS, DECISIONS, SESSION_HANDOFF, TEST_STATUS, Anleitungen
 config/         Beispiel-Configs (config_doppel.json, config_einzel.json)
-.github/        GitHub Actions CI (pytest auf 3.9 + 3.11)
+.github/        GitHub Actions: Tests auf 3.9 + 3.11, Bau der Windows-.exe
 ```
 
 ## Wichtige Befehle
 
 ```bash
-# Tests lokal (kein Docker, kein FFmpeg in CI nötig)
-pytest                                 # 158 Unit-Tests, ~2 s
-pytest tests/e2e/                      # 5 E2E-Tests, brauchen FFmpeg
+# Tests (ffmpeg + ffprobe müssen im PATH sein; für alle Client-Tests
+# zusätzlich: pip install -r requirements-client.txt)
+pytest                                 # alles
+pytest tests/e2e/                      # nur die E2E-Tests mit echtem FFmpeg
+# Unter Windows scheitern einige Tests aus Plattform-Gründen, siehe TEST_STATUS.
 
 # Dev-Server (lokal, ohne Docker)
 WEB_PASSWORD=dev python -m web.app     # http://127.0.0.1:5000/
@@ -93,7 +103,8 @@ python -c "import pipeline.config_loader, watcher.folder_watcher, web.app, youtu
 
 * Beim Schreiben von UI-Texten: kein `ß`, stattdessen `ss`
 * Commits + PR-Beschreibungen auf Englisch (Code-Sprache)
-* Vor `git commit`: `pytest` muss grün sein
+* Vor `git commit`: `pytest` muss grün sein (massgebend ist Linux / GitHub Actions)
+* Auf `main` kommt erst etwas nach Michaels «bitte deployen»
 * `WEB_PASSWORD`, `WEB_SECRET_KEY` und `youtube_token.json` **niemals**
   ins Git einchecken — sind alle in `.gitignore` blockiert
 * Status-Files (`status_*.json`, `upload_status_*.json`) sind Runtime-
@@ -115,10 +126,15 @@ python -c "import pipeline.config_loader, watcher.folder_watcher, web.app, youtu
 
 ## Status-Überblick (Implementierungs-Roadmap)
 
-Siehe Abschnitt 8 in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-Kurz: Pipeline + Watcher + Web + YouTube-Modul sind implementiert
-(13 Commits ahead of `main`). Offen: Dashboard mit Performance-Metriken
-und Archivierungs-Flow (Auftrag 4 + 5 im Operator-Briefing).
+Siehe Abschnitt 9 in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Kurz: Pipeline, Watcher, Web, YouTube-Modul, Archivierung und Karten-Upload
+sind gebaut. Offen sind der bestätigte Durchlauf von der Karte bis zum Video
+und zum Archiv, die Upload-Box und die Umstellung des Betriebs. Reihenfolge:
+Etappen in [`docs/KONZEPT.md`](docs/KONZEPT.md).
+
+**Vor jedem Auslagern archivieren.** Wird zuerst ausgelagert (`tiering`), findet
+das Archiv die Originale nicht mehr, und sie werden nach 7 Tagen gelöscht.
+Details: Abschnitt 8 in `docs/ARCHITECTURE.md`.
 
 ## Claude Code Instanzen
 
