@@ -101,6 +101,9 @@ def test_missing_ssd_beats_everything(box) -> None:
     box.hw.ssd_present = False
     box.service.tick()
     assert box.title() == ("red", "SSD nicht gefunden")
+    # The copy went with the SSD, so the card must not look safe any more.
+    card = box.look()["cards"][0]
+    assert (card["color"], card["short"]) == ("yellow", "stecken lassen")
 
 
 def test_unreadable_card_is_named(box) -> None:
