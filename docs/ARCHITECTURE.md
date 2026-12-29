@@ -330,7 +330,7 @@ Die Originale liegen nach dem Lauf in `work_<disziplin>/`. Seit dem Archiv-Fix (
 
 Nach dem Archivieren mit `auto_enabled` werden zurückgehaltene Originale nicht von selbst nachgezogen. In der Vorgabe löscht das Archivieren sie ohnehin von der SSD; sonst «Auf HDD verschieben» drücken.
 
-**Offene Lücke:** Zwei Archiv-Läufe desselben Turniers im selben Monat schreiben in denselben Ordner. Gleichnamige Dateien (`ET01/video_001.mp4` aus einem zweiten Durchgang) überschreiben dabei die ersten.
+**Nichts im Archiv wird überschrieben.** Liegen im Turnier-Ordner schon andere Dateien mit gleichem Namen (z. B. `ET01/video_001.mp4` vom Vortag), kommt der ganze Lauf in einen eigenen Ordner `<Ordner>_2`, `_3` und so weiter. Der Plan sagt das vor dem Start. Gleiche Dateien nochmals oder zusätzliche Tische bleiben im bisherigen Ordner. Kopiert wird zuerst nach `<Datei>.partial`; der richtige Name entsteht erst nach der SHA-256-Prüfung. Liegt am Ziel schon etwas, wird der Inhalt verglichen: gleich heisst archiviert, anders heisst Fehler. Das Auslagern nutzt denselben Weg.
 
 ---
 

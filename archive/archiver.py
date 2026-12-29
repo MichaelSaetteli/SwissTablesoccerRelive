@@ -6,6 +6,9 @@ the code testable without binary dependencies. The flow is:
 
   1. ``build_archive_plan`` enumerates every file under the source dirs
      and prepares the target path under ``<archive_root>/<tournament>/``.
+     If that folder already holds *different* files under the same names
+     (second day, same tables), the run gets a folder of its own:
+     ``<tournament>_2``, ``_3``, ...
   2. ``execute_archive`` copies each file (preserving mtime), hashes
      both sides, and only marks success when the SHA-256 sums match.
   3. Optionally ``execute_archive(delete_source=True)`` removes the
@@ -20,6 +23,7 @@ discipline-by-discipline byte sums.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -28,7 +32,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from pipeline.status_file import now_iso
 
@@ -66,6 +70,8 @@ class ArchivePlan:
     archive_root: str            # /volume2/HDD12TB/archiv/<slug>/
     discipline_paths: Dict[str, Dict[str, str]] = field(default_factory=dict)
     files: List[ArchiveFileEntry] = field(default_factory=list)
+    # 1 = the tournament's normal folder, 2 = "<folder>_2", ...
+    part: int = 1
 
     @property
     def total_bytes(self) -> int:
@@ -107,6 +113,32 @@ def sha256_of(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return h.hexdigest()
 
 
+# shutil.copy2 keeps the mtime; allow for coarse filesystem timestamps.
+_MTIME_TOLERANCE_S = 2.0
+
+
+def same_size_and_mtime(a: Path, b: Path) -> bool:
+    """Cheap identity check for two copies of one file (no hashing).
+
+    Raises OSError if either file is missing.
+    """
+    sa, sb = Path(a).stat(), Path(b).stat()
+    return (sa.st_size == sb.st_size
+            and abs(sa.st_mtime - sb.st_mtime) <= _MTIME_TOLERANCE_S)
+
+
+def _is_metadata(path: Path) -> bool:
+    """Synology regenerates ``@eaDir`` at will: no payload, replaceable."""
+    return "@eaDir" in Path(path).parts
+
+
+def _would_overwrite(src: Path, dst: Path) -> bool:
+    """True if *dst* already holds a file that differs from *src* by stat."""
+    if _is_metadata(dst) or not Path(dst).exists():
+        return False
+    return not same_size_and_mtime(src, dst)
+
+
 # ---------------------------------------------------------------------------
 # Plan builder
 # ---------------------------------------------------------------------------
@@ -143,6 +175,11 @@ def build_archive_plan(
             output_doppel/...
             eingang_einzel/...
             output_einzel/...
+
+    Nothing in the archive is ever overwritten by a different file: the
+    first folder of ``YYYY-MM-<slug>``, ``..._2``, ``..._3`` that can take
+    all planned files is used. Repeating a run with the same files, or
+    adding new tables, stays in the same folder.
     """
     archive_root = Path(archive_root)
     if not archive_root.is_dir():
@@ -152,8 +189,32 @@ def build_archive_plan(
 
     prefix = date_prefix or time.strftime("%Y-%m", time.localtime())
     folder_name = f"{prefix}-{_slug(tournament_name)}"
-    archive_dir = archive_root / folder_name
+    part = 1
+    while True:
+        archive_dir = archive_root / (
+            folder_name if part == 1 else f"{folder_name}_{part}"
+        )
+        files, discipline_paths = _plan_files(archive_dir, sources)
+        if not any(
+            _would_overwrite(Path(f.source), Path(f.target)) for f in files
+        ):
+            break
+        part += 1
 
+    return ArchivePlan(
+        tournament_name=tournament_name,
+        tournament_id=tournament_id,
+        archive_root=str(archive_dir),
+        discipline_paths=discipline_paths,
+        files=files,
+        part=part,
+    )
+
+
+def _plan_files(
+    archive_dir: Path, sources: Dict[str, Dict[str, Path]],
+) -> Tuple[List[ArchiveFileEntry], Dict[str, Dict[str, str]]]:
+    """List every source file with its target below *archive_dir*."""
     files: List[ArchiveFileEntry] = []
     discipline_paths: Dict[str, Dict[str, str]] = {}
 
@@ -176,13 +237,7 @@ def build_archive_plan(
                     ))
         discipline_paths[discipline] = sub
 
-    return ArchivePlan(
-        tournament_name=tournament_name,
-        tournament_id=tournament_id,
-        archive_root=str(archive_dir),
-        discipline_paths=discipline_paths,
-        files=files,
-    )
+    return files, discipline_paths
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +258,10 @@ def execute_archive(
     """Copy every planned file to its target, verify SHA-256, write meta JSON.
 
     Order of operations:
-      1. Copy file (shutil.copy2 - preserves mtime)
-      2. Hash source + target, compare
+      1. Copy file to ``<target>.partial`` (shutil.copy2 - preserves mtime)
+      2. Hash source + copy, compare, then rename to the final name. So a
+         file under its final name is always complete and verified, and an
+         existing different file is refused instead of overwritten.
       3. Bookkeep bytes_copied / files_verified
       4. If even one mismatch -> abort without deleting anything
       5. After all files OK -> write archiv_meta.json
@@ -234,28 +291,46 @@ def execute_archive(
     for idx, entry in enumerate(plan.files, start=1):
         src = Path(entry.source)
         dst = Path(entry.target)
+        partial = dst.with_name(dst.name + ".partial")
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
             src_hash = sha256_of(src)
-            dst_hash = sha256_of(dst)
             entry.sha256 = src_hash
+            if dst.exists() and not _is_metadata(dst):
+                # Already archived: keep it if identical, never replace it.
+                # The plan avoids other files by size and mtime; comparing
+                # the content here settles what those cannot tell apart.
+                if _would_overwrite(src, dst) or sha256_of(dst) != src_hash:
+                    raise FileExistsError(
+                        errno.EEXIST, "different file already archived",
+                    )
+                files_verified += 1
+                bytes_copied += entry.size_bytes
+                continue
+            shutil.copy2(src, partial)
+            dst_hash = sha256_of(partial)
             if src_hash != dst_hash:
                 files_failed += 1
                 mismatches.append(entry.target)
+                partial.unlink()
             else:
+                os.replace(partial, dst)
                 files_verified += 1
                 bytes_copied += entry.size_bytes
         except OSError as exc:
             files_failed += 1
             mismatches.append(f"{entry.target} ({exc.strerror})")
-
-        if progress is not None:
             try:
-                progress(idx, plan.total_files,
-                         bytes_copied, plan.total_bytes)
-            except Exception:  # pragma: no cover - never break archive on cb
+                partial.unlink()
+            except OSError:
                 pass
+        finally:
+            if progress is not None:
+                try:
+                    progress(idx, plan.total_files,
+                             bytes_copied, plan.total_bytes)
+                except Exception:  # pragma: no cover - never break archive on cb
+                    pass
 
     finished_at = now_iso()
     duration_s = time.monotonic() - t0

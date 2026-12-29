@@ -923,6 +923,20 @@ def _archive_sources_for(config: PipelineConfig) -> Dict[str, Dict[str, Path]]:
     }
 
 
+def _archive_plan_message(plan) -> Optional[str]:
+    """What the operator should know before starting; None = nothing special."""
+    from archive import EMPTY_ARCHIVE_MESSAGE
+    if not plan.files:
+        return EMPTY_ARCHIVE_MESSAGE
+    if plan.part > 1:
+        return (
+            "Im bisherigen Archiv-Ordner liegen schon andere Dateien mit "
+            "gleichem Namen. Damit nichts ueberschrieben wird, kommt diese "
+            f"Archivierung in den eigenen Ordner {Path(plan.archive_root).name}."
+        )
+    return None
+
+
 def build_archive_plan_for(
     config: PipelineConfig,
     *,
@@ -931,7 +945,7 @@ def build_archive_plan_for(
 ) -> Optional[Dict[str, object]]:
     """Dry-run plan for the operator's confirmation dialog."""
     from db import get_tournament, open_db
-    from archive import EMPTY_ARCHIVE_MESSAGE, build_archive_plan
+    from archive import build_archive_plan
     db_path = _db_path_for(config)
     if db_path is None:
         return None
@@ -956,7 +970,7 @@ def build_archive_plan_for(
         "total_files": plan.total_files,
         "total_bytes": plan.total_bytes,
         "total_gb": round(plan.total_bytes / 1024 ** 3, 2),
-        "message": None if plan.files else EMPTY_ARCHIVE_MESSAGE,
+        "message": _archive_plan_message(plan),
     }
 
 

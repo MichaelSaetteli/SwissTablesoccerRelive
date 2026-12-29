@@ -33,7 +33,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional
 
-from archive.archiver import ArchiveResult, build_archive_plan, execute_archive
+from archive.archiver import (
+    ArchiveResult,
+    build_archive_plan,
+    execute_archive,
+    same_size_and_mtime,
+)
 from pipeline.status_file import now_iso
 
 # Roles that may be tiered to the HDD. 'work' holds the raw camera input
@@ -43,9 +48,6 @@ STAGEABLE_ROLES = ("work", "output")
 # Folder prefixes (``<role>_<discipline>``) that hold camera originals.
 # Merged videos ('output') can be rebuilt from these, not the other way round.
 ORIGINAL_ROLES = ("work", "eingang")
-
-# shutil.copy2 keeps the mtime; allow for coarse filesystem timestamps.
-_MTIME_TOLERANCE_S = 2.0
 
 # Called with (tournament_dir, originals_dir); True = safely archived.
 OriginalsArchivedFn = Callable[[Path, Path], bool]
@@ -74,16 +76,13 @@ def files_missing_from_archive(
     dirs = [Path(d) for d in archived_dirs]
     missing: List[Path] = []
     for src in list_payload_files(source_dir):
-        want = src.stat()
         rel = src.relative_to(source_dir)
         for d in dirs:
             try:
-                have = (d / rel).stat()
+                if same_size_and_mtime(src, d / rel):
+                    break
             except OSError:
                 continue
-            if (have.st_size == want.st_size and
-                    abs(have.st_mtime - want.st_mtime) <= _MTIME_TOLERANCE_S):
-                break
         else:
             missing.append(src)
     return missing

@@ -339,3 +339,32 @@ def test_auto_tiering_holds_originals_and_says_so(tmp_path):
     status = services.get_tiering_status(cfg)
     assert status["state"] == "done"
     assert "Originale bleiben auf der SSD" in status["notice"]
+
+
+def test_second_archive_keeps_the_first_and_both_count_as_proof(tmp_path):
+    """Second day, same table: nothing is overwritten, tiering works."""
+    cfg, staging, original = _setup(tmp_path)
+    _archive(cfg, tmp_path, delete_source=True)
+    _write(original.parent, original.name, b"sunday")
+    _write(cfg.paths.work / "ET02", "video_001.mp4", b"other table")
+
+    plan = services.build_archive_plan_for(
+        cfg, tournament_id=_tournament(cfg),
+        archive_root=tmp_path / "hdd" / "archiv",
+    )
+    assert plan["archive_root"].endswith("_2")
+    assert "eigenen Ordner" in plan["message"]
+
+    rows = _archive(cfg, tmp_path)
+    assert [r["state"] for r in rows] == ["done", "done"]
+    contents = {p.read_bytes() for p in
+                (tmp_path / "hdd" / "archiv").rglob("ET01/video_001.mp4")}
+    assert contents == {b"A" * 4000, b"sunday"}
+
+    # A mix of files from both archive folders is still fully covered.
+    first = next(Path(r["archive_path"]) for r in rows
+                 if not r["archive_path"].endswith("_2"))
+    import shutil
+    shutil.copy2(first / "work_doppel" / "ET01" / "video_001.mp4", original)
+    assert services.tier_discipline(cfg)["notice"] is None
+    assert not original.exists()

@@ -871,6 +871,7 @@
       preview.querySelector('[data-field="archive_plan_files"]').textContent = plan.total_files;
       preview.querySelector('[data-field="archive_plan_gb"]').textContent = plan.total_gb;
       preview.querySelector('[data-field="archive_plan_target"]').textContent = plan.archive_root;
+      preview.querySelector('[data-field="archive_plan_message"]').textContent = plan.message || "";
       preview.hidden = false;
     });
 
