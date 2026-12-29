@@ -49,29 +49,39 @@ Am Schluss steht auf dem Touchscreen «Karten einstecken».
 Die Box baut die Verbindung selbst auf, am Router ist nichts einzustellen. Der
 persönliche Plan ist gratis und für nicht kommerzielle Nutzung.
 
-1. Auf der NAS das Paket «Tailscale» installieren und anmelden.
-2. In der Tailscale-Verwaltung unter «Access controls» diese Regeln eintragen.
-   `KONTO` ist die E-Mail-Adresse des Tailscale-Kontos, `NAS-IP` die Adresse der
-   NAS in Tailscale (beginnt mit 100). Die mitgelieferte Regel «alle dürfen
-   alles» muss dabei weg, sonst wirkt die Einschränkung nicht.
+**Auf der NAS erledigt am 29.12.2026.** So ist es eingerichtet:
+
+1. Tailscale auf der NAS: Paket für DSM 7 (`x86_64`) von
+   <https://pkgs.tailscale.com/stable/>, im Paket-Zentrum über «Manuelle
+   Installation». Die Version im Paket-Zentrum unterstützt der Hersteller nicht mehr.
+2. In der Tailscale-Verwaltung unter «Access controls» stehen diese Regeln. Die
+   mitgelieferte Regel «alle dürfen alles» ist weg, sonst wirkt die Einschränkung
+   nicht:
 
 ```json
 {
-  "tagOwners": {"tag:upload-box": ["KONTO"]},
-  "hosts": {"relive-nas": "NAS-IP"},
+  "tagOwners": {
+    "tag:upload-box": ["autogroup:admin"],
+    "tag:relive-nas": ["autogroup:admin"]
+  },
   "grants": [
-    {"src": ["KONTO"], "dst": ["*"], "ip": ["*"]},
-    {"src": ["tag:upload-box"], "dst": ["relive-nas"], "ip": ["tcp:8080"]}
+    {"src": ["autogroup:admin"], "dst": ["*"], "ip": ["*"]},
+    {"src": ["tag:upload-box"], "dst": ["tag:relive-nas"], "ip": ["tcp:8080"]}
   ],
   "ssh": [
-    {"action": "accept", "src": ["KONTO"], "dst": ["tag:upload-box"],
+    {"action": "accept", "src": ["autogroup:admin"], "dst": ["tag:upload-box"],
      "users": ["autogroup:nonroot", "root"]}
   ]
 }
 ```
 
-Damit erreicht die Box nur Relive auf der NAS und sonst nichts. Du erreichst die
-Box von überall. Die Anmeldung der Box läuft wegen des Tags nicht ab.
+3. Die NAS hat die Rolle `tag:relive-nas`, und «Key expiry» ist für sie
+   ausgeschaltet. Die Rolle allein genügt dafür nicht, wenn sie erst nach dem
+   Verbinden dazukommt: Die Anmeldung würde sonst nach 6 Monaten ablaufen.
+
+Damit erreicht die Box nur Relive auf der NAS und sonst nichts, und die NAS von
+sich aus gar kein Gerät. Du erreichst beide von überall. Die Box bekommt ihre
+Rolle beim Einrichten, ihre Anmeldung läuft darum nicht ab.
 
 ## Betrieb
 
