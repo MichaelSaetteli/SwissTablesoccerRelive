@@ -16,6 +16,11 @@ delete an SSD file that did not land intact on the HDD:
    by ``execute_archive``), falling back to the directory mtime. The
    *caller* is responsible for only invoking this while the system is
    idle and at most once per day - this function just does the deletion.
+
+Raw camera originals exist only once. ``sweep_staging`` therefore keeps
+every folder that still holds originals unless the caller proves, via
+``originals_archived``, that they are in the permanent archive.
+``files_missing_from_archive`` is the per-file check behind that proof.
 """
 
 from __future__ import annotations
@@ -26,13 +31,62 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, Iterable, List, Optional
 
 from archive.archiver import ArchiveResult, build_archive_plan, execute_archive
+from pipeline.status_file import now_iso
 
 # Roles that may be tiered to the HDD. 'work' holds the raw camera input
 # after the eingang->work move; 'output' holds the merged videos.
 STAGEABLE_ROLES = ("work", "output")
+
+# Folder prefixes (``<role>_<discipline>``) that hold camera originals.
+# Merged videos ('output') can be rebuilt from these, not the other way round.
+ORIGINAL_ROLES = ("work", "eingang")
+
+# shutil.copy2 keeps the mtime; allow for coarse filesystem timestamps.
+_MTIME_TOLERANCE_S = 2.0
+
+# Called with (tournament_dir, originals_dir); True = safely archived.
+OriginalsArchivedFn = Callable[[Path, Path], bool]
+
+
+def list_payload_files(source_dir: Path) -> List[Path]:
+    """All files below *source_dir*, without Synology's ``@eaDir`` metadata."""
+    source_dir = Path(source_dir)
+    return [
+        p for p in sorted(source_dir.rglob("*"))
+        if p.is_file() and "@eaDir" not in p.relative_to(source_dir).parts
+    ]
+
+
+def files_missing_from_archive(
+    source_dir: Path, archived_dirs: Iterable[Path],
+) -> List[Path]:
+    """Files in *source_dir* without a counterpart in any of *archived_dirs*.
+
+    A counterpart has the same relative path, size and mtime. The content
+    itself was SHA-256-verified when the archive was written; name and size
+    alone would not do, because every run renames its clips to
+    ``video_001.mp4`` and cameras split recordings at a fixed size.
+    """
+    source_dir = Path(source_dir)
+    dirs = [Path(d) for d in archived_dirs]
+    missing: List[Path] = []
+    for src in list_payload_files(source_dir):
+        want = src.stat()
+        rel = src.relative_to(source_dir)
+        for d in dirs:
+            try:
+                have = (d / rel).stat()
+            except OSError:
+                continue
+            if (have.st_size == want.st_size and
+                    abs(have.st_mtime - want.st_mtime) <= _MTIME_TOLERANCE_S):
+                break
+        else:
+            missing.append(src)
+    return missing
 
 
 def stage_to_hdd(
@@ -56,6 +110,14 @@ def stage_to_hdd(
         sources={discipline: {role: Path(source_dir)}},
         tournament_id=tournament_id,
     )
+    if not plan.files:
+        # Nothing to move is fine here (unlike for an archive). Leave the
+        # folder's meta alone, or its retention clock would start over.
+        ts = now_iso()
+        return ArchiveResult(
+            plan=plan, started_at=ts, finished_at=ts, duration_s=0.0,
+            state="done", bytes_copied=0, files_verified=0, files_failed=0,
+        )
     return execute_archive(plan, delete_source=delete_source)
 
 
@@ -68,6 +130,8 @@ class SweepResult:
     deleted: List[str] = field(default_factory=list)
     bytes_freed: int = 0
     scanned: int = 0
+    # Expired, but kept: they hold originals without a confirmed archive.
+    kept: List[str] = field(default_factory=list)
 
 
 def _dir_size(path: Path) -> int:
@@ -113,13 +177,34 @@ def staged_age_epoch(tournament_dir: Path) -> Optional[float]:
         return None
 
 
+def _has_unarchived_originals(
+    tournament_dir: Path, originals_archived: Optional[OriginalsArchivedFn],
+) -> bool:
+    for sub in sorted(tournament_dir.iterdir()):
+        if not sub.is_dir() or sub.name.split("_", 1)[0] not in ORIGINAL_ROLES:
+            continue
+        if not list_payload_files(sub):
+            continue
+        if originals_archived is None or not originals_archived(
+            tournament_dir, sub,
+        ):
+            return True
+    return False
+
+
 def sweep_staging(
     staging_root: Path,
     *,
     retention_days: float,
     now: Optional[float] = None,
+    originals_archived: Optional[OriginalsArchivedFn] = None,
 ) -> SweepResult:
-    """Delete staged tournament folders older than *retention_days*."""
+    """Delete staged tournament folders older than *retention_days*.
+
+    A folder with originals is kept whole (and reported in ``kept``) unless
+    *originals_archived* confirms each of its originals directories. Without
+    that callback nothing counts as confirmed.
+    """
     staging_root = Path(staging_root)
     result = SweepResult()
     if not staging_root.is_dir():
@@ -134,6 +219,13 @@ def sweep_staging(
         result.scanned += 1
         age_epoch = staged_age_epoch(entry)
         if age_epoch is None or age_epoch >= cutoff:
+            continue
+        try:
+            keep = _has_unarchived_originals(entry, originals_archived)
+        except OSError:
+            keep = True                 # cannot tell -> never delete
+        if keep:
+            result.kept.append(str(entry))
             continue
         freed = _dir_size(entry)
         try:

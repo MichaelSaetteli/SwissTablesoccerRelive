@@ -6,6 +6,7 @@ spinning up a Flask test client.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from pathlib import Path
@@ -585,9 +586,87 @@ def get_tiering_status(config: PipelineConfig) -> Dict[str, object]:
 
 def _set_tiering_status(discipline: str, **fields: object) -> None:
     with _tiering_lock:
-        cur = dict(_tiering_status.get(discipline, {}))
+        cur = dict(_tiering_status.get(discipline, {"state": "idle"}))
         cur.update(fields)
         _tiering_status[discipline] = cur
+
+
+# Shown to the operator as-is.
+ORIGINALS_HELD_MESSAGE = (
+    "Die Originale bleiben auf der SSD, weil sie noch nicht vollstaendig "
+    "archiviert sind. Bitte zuerst im Tab System archivieren."
+)
+
+
+def _confirmed_archive_dirs(
+    config: PipelineConfig, *, tournament_id: int, discipline: str,
+) -> List[Path]:
+    """Archive folders whose latest run for this discipline succeeded.
+
+    Only the latest run per folder counts: a later failed or still running
+    one may have overwritten files there. Runs that found no files changed
+    nothing and are ignored. Folders inside the staging root are no
+    permanent archive (the sweep deletes them) and never count.
+    """
+    from db import open_db
+
+    db_path = _db_path_for(config)
+    if db_path is None:
+        return []
+    rows = open_db(db_path).execute(
+        "SELECT tournament_id, archive_path, state, files_verified, "
+        "       files_total FROM archives "
+        "WHERE LOWER(discipline) = LOWER(?) AND archive_path != '' "
+        "  AND files_total > 0 ORDER BY id DESC",
+        (discipline,),
+    ).fetchall()
+
+    staging = config.tiering_staging_root
+    staging = staging.resolve() if staging is not None else None
+    seen = set()
+    confirmed: List[Path] = []
+    for row in rows:
+        if row["archive_path"] in seen:
+            continue
+        seen.add(row["archive_path"])
+        path = Path(row["archive_path"])
+        if staging is not None:
+            resolved = path.resolve()
+            if resolved == staging or staging in resolved.parents:
+                continue
+        if (row["state"] == "done"
+                and row["tournament_id"] == tournament_id
+                and row["files_verified"] >= row["files_total"]):
+            confirmed.append(path)
+    return confirmed
+
+
+def originals_archived(
+    config: PipelineConfig,
+    *,
+    tournament_id: Optional[int],
+    originals_dir: Path,
+    folder_name: str,
+) -> bool:
+    """True only if every file in *originals_dir* is in a confirmed archive.
+
+    *folder_name* is the archive's sub-folder, e.g. ``work_doppel``. A
+    ``done`` row alone proves too little: that archive may hold only the
+    merged videos, or cards may have been added since.
+    """
+    from archive import files_missing_from_archive
+
+    if tournament_id is None or "_" not in folder_name:
+        return False
+    archives = _confirmed_archive_dirs(
+        config, tournament_id=tournament_id,
+        discipline=folder_name.split("_", 1)[1],
+    )
+    if not archives:
+        return False
+    return not files_missing_from_archive(
+        originals_dir, [a / folder_name for a in archives],
+    )
 
 
 def tier_discipline(
@@ -600,8 +679,12 @@ def tier_discipline(
     Synchronous core (used by the async wrapper + tests). Refuses to run
     while the discipline is busy, and is a no-op error when no staging root
     is configured.
+
+    Originals (``work``) stay on the SSD until they are archived; the result
+    then carries a ``notice`` for the operator. ``output`` moves regardless,
+    it can be rebuilt from the originals.
     """
-    from archive import stage_to_hdd
+    from archive import list_payload_files, stage_to_hdd
 
     staging_root = config.tiering_staging_root
     if staging_root is None:
@@ -616,9 +699,16 @@ def tier_discipline(
 
     results: Dict[str, object] = {}
     bytes_freed = 0
+    notice: Optional[str] = None
     for role in roles:
         src = role_dirs.get(role)
-        if src is None or not src.is_dir():
+        if src is None or not src.is_dir() or not list_payload_files(src):
+            continue
+        if role == "work" and not originals_archived(
+            config, tournament_id=tournament_id, originals_dir=src,
+            folder_name=f"work_{config.discipline.lower()}",
+        ):
+            notice = ORIGINALS_HELD_MESSAGE
             continue
         res = stage_to_hdd(
             tournament_name=tournament_name, discipline=config.discipline,
@@ -636,55 +726,96 @@ def tier_discipline(
     ok = all(r["state"] == "done" for r in results.values()) if results else True
     return {
         "ok": ok, "tournament": tournament_name,
-        "roles": results, "bytes_freed": bytes_freed,
+        "roles": results, "bytes_freed": bytes_freed, "notice": notice,
     }
 
 
-def tier_discipline_async(config: PipelineConfig, *, roles=("work", "output")):
-    """Run tier_discipline in a daemon thread; UI polls get_tiering_status."""
+def tier_discipline_with_status(
+    config: PipelineConfig, *, roles=("work", "output"),
+) -> None:
+    """Run tier_discipline and record the outcome for get_tiering_status.
+
+    Used by the manual button and by the auto-tiering scheduler, so that
+    originals held back in the background are visible in the UI too.
+    """
     _set_tiering_status(
-        config.discipline, state="running", error=None,
+        config.discipline, state="running", error=None, notice=None,
         roles=list(roles), finished_at=None,
     )
+    try:
+        out = tier_discipline(config, roles=roles)
+        _set_tiering_status(
+            config.discipline,
+            state="done" if out.get("ok") else "error",
+            error=out.get("error"),
+            notice=out.get("notice"),
+            bytes_freed=out.get("bytes_freed", 0),
+            tournament=out.get("tournament"),
+            finished_at=_now_iso(),
+        )
+    except Exception as exc:  # background work - never crash silently
+        _set_tiering_status(
+            config.discipline, state="error",
+            error=str(exc), finished_at=_now_iso(),
+        )
 
-    def _worker():
-        try:
-            out = tier_discipline(config, roles=roles)
-            _set_tiering_status(
-                config.discipline,
-                state="done" if out.get("ok") else "error",
-                error=out.get("error"),
-                bytes_freed=out.get("bytes_freed", 0),
-                tournament=out.get("tournament"),
-                finished_at=_now_iso(),
-            )
-        except Exception as exc:  # daemon thread - never crash silently
-            _set_tiering_status(
-                config.discipline, state="error",
-                error=str(exc), finished_at=_now_iso(),
-            )
 
+def tier_discipline_async(config: PipelineConfig, *, roles=("work", "output")):
+    """Run the tiering in a daemon thread; UI polls get_tiering_status."""
+    # Set before the thread starts so the first poll already sees it.
+    _set_tiering_status(
+        config.discipline, state="running", error=None, notice=None,
+        roles=list(roles), finished_at=None,
+    )
     t = threading.Thread(
-        target=_worker, name=f"tier-{config.discipline}", daemon=True,
+        target=tier_discipline_with_status, args=(config,),
+        kwargs={"roles": roles},
+        name=f"tier-{config.discipline}", daemon=True,
     )
     t.start()
     return t
 
 
 def run_retention_sweep_for(config: PipelineConfig) -> Dict[str, object]:
-    """Delete staged tournament folders older than the configured retention."""
+    """Delete staged tournament folders older than the configured retention.
+
+    Folders with originals that are not archived yet are kept and listed
+    under ``kept`` (also in the tiering status, for the daily sweep).
+    """
     from archive import sweep_staging
 
     staging_root = config.tiering_staging_root
     if staging_root is None:
         return {"ok": False, "error": "tiering.staging_root nicht konfiguriert"}
+
+    def _archived(tournament_dir: Path, originals_dir: Path) -> bool:
+        return originals_archived(
+            config, tournament_id=_staged_tournament_id(tournament_dir),
+            originals_dir=originals_dir, folder_name=originals_dir.name,
+        )
+
     res = sweep_staging(
         staging_root, retention_days=config.tiering_retention_days,
+        originals_archived=_archived,
+    )
+    _set_tiering_status(
+        config.discipline, kept=[Path(p).name for p in res.kept],
     )
     return {
-        "ok": True, "deleted": res.deleted,
+        "ok": True, "deleted": res.deleted, "kept": res.kept,
         "bytes_freed": res.bytes_freed, "scanned": res.scanned,
     }
+
+
+def _staged_tournament_id(tournament_dir: Path) -> Optional[int]:
+    """Tournament a staged folder belongs to, from its archiv_meta.json."""
+    try:
+        meta = json.loads(
+            (tournament_dir / "archiv_meta.json").read_text(encoding="utf-8")
+        )
+        return int(meta["tournament_id"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _now_iso() -> str:
@@ -788,7 +919,7 @@ def build_archive_plan_for(
 ) -> Optional[Dict[str, object]]:
     """Dry-run plan for the operator's confirmation dialog."""
     from db import get_tournament, open_db
-    from archive import build_archive_plan
+    from archive import EMPTY_ARCHIVE_MESSAGE, build_archive_plan
     db_path = _db_path_for(config)
     if db_path is None:
         return None
@@ -813,6 +944,7 @@ def build_archive_plan_for(
         "total_files": plan.total_files,
         "total_bytes": plan.total_bytes,
         "total_gb": round(plan.total_bytes / 1024 ** 3, 2),
+        "message": None if plan.files else EMPTY_ARCHIVE_MESSAGE,
     }
 
 
@@ -848,11 +980,11 @@ def start_archive_async(
                 cur = conn.execute(
                     "INSERT INTO archives "
                     "(tournament_id, archive_path, started_at, state, "
-                    " bytes_copied, files_total) "
-                    "VALUES (?, ?, ?, 'running', 0, ?)",
+                    " bytes_copied, files_total, discipline) "
+                    "VALUES (?, ?, ?, 'running', 0, ?, ?)",
                     (tournament_id, plan.archive_root, __import__(
                         "pipeline.status_file", fromlist=["now_iso"]
-                    ).now_iso(), plan.total_files),
+                    ).now_iso(), plan.total_files, config.discipline),
                 )
                 archive_row_id = cur.lastrowid
 
@@ -880,8 +1012,9 @@ def start_archive_async(
                     conn.execute(
                         "INSERT INTO archives "
                         "(tournament_id, archive_path, started_at, "
-                        " state, error) VALUES (?, '', '', 'error', ?)",
-                        (tournament_id, str(exc)),
+                        " state, error, discipline) "
+                        "VALUES (?, '', '', 'error', ?, ?)",
+                        (tournament_id, str(exc), config.discipline),
                     )
             except Exception:
                 pass
@@ -902,7 +1035,7 @@ def list_archives_for(config: PipelineConfig) -> List[Dict[str, object]]:
     rows = conn.execute(
         "SELECT a.*, t.name AS tournament_name FROM archives a "
         "JOIN tournaments t ON t.id = a.tournament_id "
-        "ORDER BY a.started_at DESC LIMIT 50"
+        "ORDER BY a.started_at DESC, a.id DESC LIMIT 50"
     ).fetchall()
     return [dict(r) for r in rows]
 

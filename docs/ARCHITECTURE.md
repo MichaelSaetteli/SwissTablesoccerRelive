@@ -319,11 +319,18 @@ Zwei getrennte Wege von der SSD auf die HDD. Beide kopieren zuerst, vergleichen 
 
 Die Originale liegen nach dem Lauf in `work_<disziplin>/`. Seit dem Archiv-Fix (`services._archive_sources_for`) nimmt das Archiv sie mit.
 
-**Offene Lücken** (nachgestellt bzw. im Code gelesen am 29.12.2026, nicht behoben):
+**Reihenfolge: zuerst archivieren, dann auslagern.** Der Code erzwingt das seit dem 29.12.2026:
 
-- **Die Reihenfolge entscheidet.** Wird ausgelagert, bevor archiviert ist, findet das Archiv nichts mehr, und die Originale werden nach der Frist gelöscht. Der Code verhindert das nicht. Darum: zuerst archivieren, und `tiering.auto_enabled` ausgeschaltet lassen, solange das so ist. Ohne `tiering.staging_root` ist das Auslagern ganz aus; die Configs im Repo enthalten keinen `tiering`-Block.
-- **Ein leeres Archiv gilt als Erfolg.** Ein Plan mit 0 Dateien endet mit `done`.
-- **Keine Sperre gegen einen laufenden Durchgang.** Anders als das Auslagern prüft `/api/archive/<d>/execute` nicht, ob die Disziplin gerade arbeitet.
+- **Auslagern:** Originale (`work`) bleiben auf der SSD, bis jede einzelne Datei im bestätigten Archiv liegt (`services.originals_archived`). Die fertigen Videos (`output`) werden trotzdem verschoben. Das gilt auch für `tiering.auto_enabled`; die Karte «Speicher» zeigt den Grund an.
+- **Löschen nach der Frist:** Enthält ein ausgelagerter Ordner Originale ohne bestätigtes Archiv, bleibt der ganze Ordner liegen und wird in der Karte «Speicher» genannt. Das schützt auch Ordner, die vor dieser Änderung ausgelagert wurden. Sie bleiben, bis jemand sie von Hand ins Archiv bringt; das Archivieren selbst liest nur die SSD.
+- **Bestätigt** heisst: Der letzte Archiv-Lauf für dieses Turnier, diese Disziplin und diesen Archiv-Ordner endete mit `done`, alle Dateien wurden geprüft, und im Archiv liegt zu jedem Original eine Datei mit gleichem Pfad, gleicher Grösse und gleichem Zeitstempel. Der Status allein genügt nicht: Das Archiv könnte nur Videos enthalten, oder es kamen danach Karten dazu. SHA-256 wird beim Archivieren geprüft, nicht nochmals beim Löschen.
+- **Archive ohne Disziplin** (Einträge von vor dieser Änderung) und Archive innerhalb von `tiering.staging_root` zählen nicht als bestätigt. Im Zweifel bleibt alles liegen.
+- **Leeres Archiv:** Ein Plan mit 0 Dateien endet mit `error`, legt keinen Ordner an, und das Turnier gilt nicht als archiviert.
+- **Sperre:** `/api/archive/<d>/execute` antwortet mit 409, solange die Disziplin verarbeitet oder hochlädt.
+
+Nach dem Archivieren mit `auto_enabled` werden zurückgehaltene Originale nicht von selbst nachgezogen. In der Vorgabe löscht das Archivieren sie ohnehin von der SSD; sonst «Auf HDD verschieben» drücken.
+
+**Offene Lücke:** Zwei Archiv-Läufe desselben Turniers im selben Monat schreiben in denselben Ordner. Gleichnamige Dateien (`ET01/video_001.mp4` aus einem zweiten Durchgang) überschreiben dabei die ersten.
 
 ---
 

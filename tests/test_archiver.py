@@ -170,3 +170,20 @@ def test_progress_callback_is_invoked(fake_ssd) -> None:
     assert len(calls) == plan.total_files
     # Final call: all files done.
     assert calls[-1][0] == plan.total_files
+
+
+def test_execute_archive_with_empty_plan_is_an_error(tmp_path: Path) -> None:
+    """0 of 0 files verified must not pass for a successful archive."""
+    hdd = tmp_path / "hdd"
+    hdd.mkdir()
+    (tmp_path / "work").mkdir()
+    plan = build_archive_plan(
+        tournament_name="Leer", archive_root=hdd,
+        sources={"Doppel": {"work": tmp_path / "work"}},
+    )
+    result = execute_archive(plan, delete_source=True)
+    assert result.state == "error"
+    assert "Nichts zu archivieren" in result.error
+    assert result.source_deleted is False
+    # no folder and no archiv_meta.json that would look like an archive
+    assert list(hdd.iterdir()) == []

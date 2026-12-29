@@ -404,6 +404,12 @@ def api_archive_execute(discipline: str):
         return jsonify({"error": "tournament_id + archive_root required"}), 400
     if confirm != "yes":
         return jsonify({"error": "confirmation required (confirm='yes')"}), 400
+    if services.is_discipline_busy(config):
+        return jsonify({
+            "error": f"{discipline} arbeitet gerade (Verarbeitung oder "
+                     "Upload). Bitte warten, bis das fertig ist, und die "
+                     "Archivierung dann nochmals starten.",
+        }), 409
     services.start_archive_async(
         config, tournament_id=int(tournament_id),
         archive_root=Path(archive_root), delete_source=delete_source,
@@ -917,7 +923,7 @@ def _start_tiering_scheduler(configs: Dict[str, PipelineConfig]):
         configs,
         idle_fn=services.is_system_idle,
         sweep_fn=services.run_retention_sweep_for,
-        stage_fn=services.tier_discipline,
+        stage_fn=services.tier_discipline_with_status,
         upload_info_fn=_upload_info,
         speedtest_fn=lambda: services.run_and_store_speedtest(configs),
     )

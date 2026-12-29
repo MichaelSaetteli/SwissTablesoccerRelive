@@ -35,6 +35,13 @@ from pipeline.status_file import now_iso
 sys.stdout.reconfigure(encoding="utf-8")
 
 
+# Shown to the operator as-is (web UI), hence German.
+EMPTY_ARCHIVE_MESSAGE = (
+    "Nichts zu archivieren: Es wurden keine Dateien gefunden. "
+    "Vielleicht sind sie schon archiviert oder auf die HDD verschoben."
+)
+
+
 class ArchiveError(RuntimeError):
     """Raised when archive plan is invalid or verification fails."""
 
@@ -203,8 +210,18 @@ def execute_archive(
       5. After all files OK -> write archiv_meta.json
       6. Only if delete_source=True AND all OK -> delete source files
          then prune now-empty source dirs
+
+    A plan without files ends as ``error`` and touches nothing on disk:
+    "0 of 0 files verified" must never pass for a successful archive.
     """
     started_at = now_iso()
+    if not plan.files:
+        return ArchiveResult(
+            plan=plan, started_at=started_at, finished_at=started_at,
+            duration_s=0.0, state="error", bytes_copied=0,
+            files_verified=0, files_failed=0, error=EMPTY_ARCHIVE_MESSAGE,
+        )
+
     t0 = time.monotonic()
     archive_dir = Path(plan.archive_root)
     archive_dir.mkdir(parents=True, exist_ok=True)

@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from archive import stage_to_hdd, sweep_staging
+from archive import (
+    files_missing_from_archive, stage_to_hdd, sweep_staging,
+)
 from archive.tiering import staged_age_epoch
 
 
@@ -131,3 +133,82 @@ def test_staged_age_prefers_freigegeben_timestamp(tmp_path):
 def _iso(epoch: float) -> str:
     from datetime import datetime, timezone
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Originals are never deleted without proof of an archive
+# ---------------------------------------------------------------------------
+
+def _expired(staging: Path, name: str, sub: str) -> Path:
+    folder = staging / name
+    _write(folder / sub / "ET01", "video_001.mp4", b"x" * 100)
+    (folder / "archiv_meta.json").write_text(json.dumps({
+        "archiviert_am": _iso(time.time() - 30 * 86400),
+    }))
+    return folder
+
+
+@pytest.mark.parametrize("sub", ["work_doppel", "eingang_einzel"])
+def test_sweep_keeps_originals_by_default(tmp_path, sub):
+    folder = _expired(tmp_path / "staging", "2026-04-x", sub)
+    res = sweep_staging(tmp_path / "staging", retention_days=7)
+    assert res.deleted == []
+    assert res.kept == [str(folder)]
+    assert (folder / sub / "ET01" / "video_001.mp4").exists()
+
+
+def test_sweep_deletes_expired_videos_without_proof(tmp_path):
+    folder = _expired(tmp_path / "staging", "2026-04-x", "output_doppel")
+    res = sweep_staging(tmp_path / "staging", retention_days=7)
+    assert res.deleted == [str(folder)]
+
+
+def test_sweep_needs_proof_for_each_discipline(tmp_path):
+    folder = _expired(tmp_path / "staging", "2026-04-x", "work_doppel")
+    _write(folder / "work_einzel" / "ET01", "video_001.mp4", b"y")
+
+    res = sweep_staging(
+        tmp_path / "staging", retention_days=7,
+        originals_archived=lambda _t, d: d.name == "work_doppel",
+    )
+    assert res.kept == [str(folder)]
+
+    res = sweep_staging(
+        tmp_path / "staging", retention_days=7,
+        originals_archived=lambda _t, d: True,
+    )
+    assert res.deleted == [str(folder)]
+
+
+def test_files_missing_compares_path_size_and_mtime(tmp_path):
+    import os
+    import shutil
+
+    src, arc = tmp_path / "work", tmp_path / "arc"
+    for n in ("same", "size", "mtime", "absent"):
+        _write(src, f"{n}.mp4", b"1234")
+    shutil.copytree(src, arc)
+    (arc / "absent.mp4").unlink()
+    st = (src / "size.mp4").stat()
+    (arc / "size.mp4").write_bytes(b"123")
+    os.utime(arc / "size.mp4", (st.st_atime, st.st_mtime))
+    os.utime(arc / "mtime.mp4", (st.st_atime, st.st_mtime - 3600))
+    # Synology metadata is no payload and must not block anything.
+    _write(src / "@eaDir", "thumb.jpg", b"t")
+
+    missing = files_missing_from_archive(src, [arc])
+    assert [p.name for p in missing] == ["absent.mp4", "mtime.mp4", "size.mp4"]
+
+
+def test_staging_nothing_does_not_restart_the_retention_clock(tmp_path):
+    staging = tmp_path / "staging"
+    out = tmp_path / "output_doppel"
+    _write(out, "a.mp4", b"x")
+    kwargs = dict(tournament_name="T", discipline="Doppel", role="output",
+                  source_dir=out, staging_root=staging)
+    first = stage_to_hdd(**kwargs)
+    meta = Path(first.meta_path)
+    before = meta.read_bytes()
+    out.mkdir(exist_ok=True)
+    assert stage_to_hdd(**kwargs).state == "done"
+    assert meta.read_bytes() == before
