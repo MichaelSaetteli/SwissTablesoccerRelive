@@ -21,9 +21,10 @@ Die 12 Tests, die im Juni mangels FFmpeg rot waren (`test_restart_flow.py`,
 `test_m2_api.py`, `test_dashboard_api.py`), laufen jetzt mit echtem FFmpeg und
 sind grün.
 
-## Rot unter Windows, grün unter Linux
+## Rot unter Windows aus Plattform-Gründen
 
-Kein Fehler im Produkt. Der Server läuft nur unter Linux.
+Kein Fehler im Produkt: Der Server läuft nur unter Linux. Elf der zwölf sind auf
+GitHub grün, der eine aus `test_client_ui.py` läuft dort nicht mit.
 
 | Tests | Grund |
 |---|---|
