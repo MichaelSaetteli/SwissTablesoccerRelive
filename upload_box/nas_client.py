@@ -70,11 +70,21 @@ class MultipartFile:
         self._length = len(self._head) + self._left + len(self._tail)
         self._on_bytes = on_bytes
         self._should_stop = should_stop
+        # Why reading failed. ``requests`` turns every OSError it meets while
+        # sending into "connection lost", which would blame the network.
+        self.problem: Optional[OSError] = None
 
     def __len__(self) -> int:
         return self._length
 
     def read(self, size: int = -1) -> bytes:
+        try:
+            return self._read(size)
+        except OSError as exc:
+            self.problem = exc
+            raise
+
+    def _read(self, size: int) -> bytes:
         if self._should_stop():
             raise UploadPaused("Upload angehalten")
         if self._head:
@@ -122,11 +132,16 @@ class NasClient(ApiClient):
         body = MultipartFile(
             relative_name, filename or relative_name, fileobj,
             on_bytes=self._on_bytes, should_stop=self._should_stop)
-        resp = self._session.post(
-            self._url(f"/api/upload/{card_id}/chunk"),
-            data=body, headers={"Content-Type": body.content_type},
-            timeout=self.timeout,
-        )
+        try:
+            resp = self._session.post(
+                self._url(f"/api/upload/{card_id}/chunk"),
+                data=body, headers={"Content-Type": body.content_type},
+                timeout=self.timeout,
+            )
+        except OSError:
+            if body.problem is not None:
+                raise body.problem
+            raise
         return self._expect(resp, what="Datei hochladen", codes=(200,))
 
     def report_status(self, document: Dict[str, Any]) -> None:
