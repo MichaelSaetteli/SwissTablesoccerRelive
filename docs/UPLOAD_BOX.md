@@ -7,7 +7,7 @@ Kern von `upload_client/` auf und ändert dort nichts.
 | Paket | Inhalt | Stand |
 |---|---|---|
 | 1 | Karten erkennen, auf die SSD kopieren, prüfen, Zustand sichern | gebaut |
-| 2 | Warteschlange und Upload zur NAS | offen |
+| 2 | Warteschlange und Upload zur NAS | gebaut |
 | 3 | Statusseite für Touchscreen und Handy | offen |
 | 4 | Autostart, WLAN, Updates, Installation | offen |
 
@@ -37,11 +37,30 @@ mkdir -p ~/sts-box && curl -fsSL https://github.com/MichaelSaetteli/SwissTableso
   mitkopiert und mit `old` markiert, damit der Upload sie weglassen kann.
 * **Unlesbare Datei:** Alle anderen werden zuerst gerettet. Die Karte bleibt rot.
 
+## Regeln beim Hochladen
+
+* **Warteschlange:** jede geprüfte, noch nicht hochgeladene Karte, die älteste
+  zuerst, eine nach der anderen. Einlesen läuft daneben weiter.
+* **Freigabe automatisch:** Nach der Prüfung auf der NAS übergibt die Box die
+  Karte selbst an die Pipeline. Auf YouTube geht weiterhin nur, was du anklickst.
+* **Die NAS weiss es am besten:** Vor jeder Karte fragt die Box, was dort schon
+  liegt, und setzt pro Videodatei fort.
+* **Gleicher Tisch, andere Karte:** Liegt für Disziplin und Tisch im aktiven
+  Turnier schon eine Karte auf der NAS, wartet die zweite. Sie würde sonst das
+  erste Video überschreiben.
+* **Wartet auch:** unbekannter Name, kein aktives Turnier, Tisch auf der NAS
+  noch in Arbeit, nur alte Aufnahmen. Alles andere geht weiter.
+* **Platz schaffen:** Hochgeladene Videos bleiben auf der SSD, bis der Platz
+  gebraucht wird. Dann löscht die Box die ältesten zuerst.
+* Die Schnittstelle `/api/upload/*` ist unverändert. Neu ist nur, dass die Box
+  Videos direkt von der SSD sendet statt über den Arbeitsspeicher.
+
 ## Ablage auf der SSD
 
 ```
 <storage_root>/cards/ET01_vol-1A2B-3C4D_1/job.json     Zustand dieser Karte
 <storage_root>/cards/ET01_vol-1A2B-3C4D_1/files/DCIM/  Videos wie auf der Karte
+<storage_root>/uploads.json                            Stand des laufenden Uploads
 ```
 
 Die SSD soll mit ext4 formatiert sein; nur dann übersteht der Zustand einen
@@ -50,7 +69,9 @@ Stromausfall zuverlässig.
 ## Einstellungen und Start
 
 Vorlage: `config/upload_box.example.json`. `max_parallel_cards` bestimmt, wie
-viele Karten gleichzeitig gelesen werden.
+viele Karten gleichzeitig gelesen werden. Ohne `server_url` kopiert die Box nur.
+Die Anmeldung für Relive steht in `credentials_file` (`username`, `password`),
+nie im Repo.
 
 ```bash
 sudo python3 -m upload_box --config upload_box.json

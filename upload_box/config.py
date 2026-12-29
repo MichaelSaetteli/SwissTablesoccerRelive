@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
@@ -21,6 +21,8 @@ class BoxConfig:
     # Refuse to run when storage_root is a plain folder: with the SSD
     # unplugged the box would otherwise fill up its own system card.
     require_storage_mount: bool = True
+    server_url: str = ""                   # empty: only copy, never upload
+    credentials_file: Path = Path("/etc/sts-upload-box/credentials.json")
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_parallel_cards <= 24:
@@ -29,6 +31,27 @@ class BoxConfig:
             raise ConfigError("poll_seconds muss grösser als 0 sein")
         if self.min_free_gb < 0:
             raise ConfigError("min_free_gb darf nicht negativ sein")
+        if self.server_url and not self.server_url.startswith(
+                ("http://", "https://")):
+            raise ConfigError("server_url muss mit http:// oder https:// beginnen")
+
+
+@dataclass(frozen=True)
+class Credentials:
+    username: str
+    password: str = field(repr=False)
+
+
+def load_credentials(path: Path) -> Credentials:
+    """Read the Relive login. Never part of an error message."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        return Credentials(str(raw["username"]), str(raw["password"]))
+    except OSError as exc:
+        raise ConfigError(f"{path} ist nicht lesbar") from exc
+    except (ValueError, KeyError, TypeError):
+        raise ConfigError(
+            f"{path} ist beschädigt (erwartet username und password)") from None
 
 
 def load_config(path: Path) -> BoxConfig:
@@ -43,7 +66,7 @@ def load_config(path: Path) -> BoxConfig:
         # A typo must not silently fall back to a default.
         raise ConfigError(
             f"{path}: unbekannte Einstellung {', '.join(sorted(unknown))}")
-    for key in ("storage_root", "mount_base"):
+    for key in ("storage_root", "mount_base", "credentials_file"):
         if key in raw:
             raw[key] = Path(raw[key])
     try:

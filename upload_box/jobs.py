@@ -21,7 +21,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from upload_box.contents import SourceFile
 from upload_box.labels import CardAssignment
@@ -59,6 +59,13 @@ class IngestJob:
     state: str = JOB_COPYING
     created_at: float = 0.0
     verified_at: Optional[float] = None
+    uploaded_at: Optional[float] = None  # accepted and released on the NAS
+    files_removed: bool = False          # videos deleted here to make room
+
+    @property
+    def upload_files(self) -> List[JobFile]:
+        """What belongs on the NAS: everything but old recordings."""
+        return [f for f in self.files if not f.old]
 
     @property
     def needs_assignment(self) -> bool:
@@ -172,6 +179,31 @@ class JobStore:
             job.state = JOB_VERIFIED
             job.verified_at = time.time()
             self.save(job)
+
+    def mark_uploaded(self, job: IngestJob) -> None:
+        with self._lock:
+            job.uploaded_at = time.time()
+            self.save(job)
+
+    def make_room(self, enough: Callable[[], bool]) -> None:
+        """Delete videos that are safely on the NAS, oldest first.
+
+        They stay as a second copy for as long as there is space. Old
+        recordings were never uploaded, so they are never deleted.
+        """
+        with self._lock:
+            done = sorted(
+                (j for j in self._jobs.values()
+                 if j.uploaded_at is not None and not j.files_removed),
+                key=lambda j: j.uploaded_at or 0.0)
+            for job in done:
+                if enough():
+                    return
+                logger.info("Making room: removing uploaded videos of %s", job.id)
+                for file in job.upload_files:
+                    self.path_of(job, file).unlink(missing_ok=True)
+                job.files_removed = True
+                self.save(job)
 
     def open_job(
         self,
