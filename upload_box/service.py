@@ -109,6 +109,7 @@ class IngestService:
         list_cards: Optional[Callable[[], Sequence[CardDevice]]] = None,
         mounter: Optional[CardMounter] = None,
         is_mount: Callable[[Path], bool] = os.path.ismount,
+        prepare_storage: Callable[[], None] = lambda: None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.config = config
@@ -117,6 +118,7 @@ class IngestService:
             lambda: find_cards(read_block_devices()))
         self._mounter = mounter or CardMounter(config.mount_base)
         self._is_mount = is_mount
+        self._prepare_storage = prepare_storage
         self._clock = clock
         self._lock = threading.RLock()
         self._slots: Dict[str, _Slot] = {}
@@ -159,6 +161,7 @@ class IngestService:
 
     def _check_storage(self) -> None:
         root = self.config.storage_root
+        self._prepare_storage()
         problem = None
         if self.config.require_storage_mount and not self._is_mount(root):
             problem = "SSD nicht gefunden"

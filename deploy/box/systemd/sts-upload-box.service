@@ -1,0 +1,16 @@
+[Unit]
+Description=STS-Upload-Box
+# Never give up, however often it fails.
+StartLimitIntervalSec=0
+
+[Service]
+# root: it mounts cards and the SSD.
+ExecStart=/usr/bin/python3 -m upload_box --config /etc/sts-upload-box/upload_box.json
+WorkingDirectory=/opt/sts-upload-box/current
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=3
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

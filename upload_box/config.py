@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Optional
 
 
 class ConfigError(ValueError):
@@ -21,6 +22,9 @@ class BoxConfig:
     # Refuse to run when storage_root is a plain folder: with the SSD
     # unplugged the box would otherwise fill up its own system card.
     require_storage_mount: bool = True
+    # Block device of the SSD. Set: the box mounts it itself, whenever it
+    # appears. None: something else does.
+    storage_device: Optional[Path] = None
     server_url: str = ""                   # empty: only copy, never upload
     credentials_file: Path = Path("/etc/sts-upload-box/credentials.json")
     name: str = "Upload-Box"               # shown in Relive
@@ -70,8 +74,9 @@ def load_config(path: Path) -> BoxConfig:
         # A typo must not silently fall back to a default.
         raise ConfigError(
             f"{path}: unbekannte Einstellung {', '.join(sorted(unknown))}")
-    for key in ("storage_root", "mount_base", "credentials_file"):
-        if key in raw:
+    for key in (
+            "storage_root", "mount_base", "storage_device", "credentials_file"):
+        if raw.get(key) is not None:
             raw[key] = Path(raw[key])
     try:
         return BoxConfig(**raw)

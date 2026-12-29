@@ -711,7 +711,7 @@
       (p.seconds_left ? `, noch etwa ${fmtDuration(p.seconds_left)}` : "");
     field("box_seen").textContent = box.silent
       ? "Ausgeschaltet oder ohne Verbindung. Unten steht der letzte bekannte Stand."
-      : `Zuletzt gemeldet vor ${ago}.`;
+      : `Zuletzt gemeldet vor ${ago}. Version ${report.version || "unbekannt"}.`;
     field("box_notices").replaceChildren(...report.notices.map((text) => {
       const li = document.createElement("li");
       li.textContent = String(text);

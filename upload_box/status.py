@@ -11,6 +11,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
 from upload_box.jobs import JOB_COPYING, JOB_SUPERSEDED, IngestJob
@@ -93,6 +94,15 @@ class Card:
             "upload": self.upload.state if self.upload else None,
             "upload_message": self.upload.message if self.upload else "",
         }
+
+
+def read_version() -> str:
+    """Written by update.py next to the package; a checkout has none."""
+    try:
+        return (Path(__file__).resolve().parents[1] / "VERSION").read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        return "Entwicklung"
 
 
 # -- which jobs belong together ---------------------------------------------
@@ -220,6 +230,7 @@ class StatusBoard:
         self._service = service
         self._uploader = uploader
         self._name = name
+        self._version = read_version()
         self._clock = clock
         self._monotonic = monotonic
         self._lock = threading.Lock()
@@ -238,8 +249,12 @@ class StatusBoard:
         pending = [j for j in wanted if j.uploaded_at is None
                    and j.state != JOB_COPYING]
         progress = self._progress(cards, batch, wanted)
+        working = any(c.view.present and c.color == YELLOW for c in cards)
         return {
             "name": self._name,
+            "version": self._version,
+            # An update waits until this is false.
+            "busy": working or bool(self._uploader and self._uploader.busy),
             "headline": headline(
                 snapshot, cards, link=link,
                 pending=len(pending) if self._uploader else 0,

@@ -12,13 +12,18 @@ from upload_box.config import ConfigError, load_config, load_credentials
 from upload_box.reporter import Reporter
 from upload_box.service import IngestService
 from upload_box.status import StatusBoard
+from upload_box.storage import StorageMount
 from upload_box.uploader import Uploader
 from upload_box.web import WebServer, create_app
+from upload_box.wifi import Wifi
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="STS-Upload-Box")
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument(
+        "--check", action="store_true",
+        help="only check that program and settings load")
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,7 +36,14 @@ def main() -> int:
         print(f"Einstellungen: {exc}", file=sys.stderr)
         return 2
 
-    service = IngestService(config)
+    if args.check:
+        return 0
+
+    storage = {}
+    if config.storage_device is not None:
+        storage["prepare_storage"] = StorageMount(
+            config.storage_device, config.storage_root).ensure
+    service = IngestService(config, **storage)
     uploader = None
     if credentials is not None:
         uploader = Uploader(
@@ -44,7 +56,7 @@ def main() -> int:
     if config.web_port:
         try:
             helpers.append(WebServer(
-                create_app(board.document), "0.0.0.0", config.web_port))
+                create_app(board.document, Wifi()), "0.0.0.0", config.web_port))
         except OSError as exc:
             # Copying matters more than the page.
             logging.error("No status page on port %d: %s", config.web_port, exc)

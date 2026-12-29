@@ -1,0 +1,10 @@
+[Unit]
+Description=STS-Upload-Box: look for a new version
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m upload_box.update
+WorkingDirectory=/opt/sts-upload-box/current
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

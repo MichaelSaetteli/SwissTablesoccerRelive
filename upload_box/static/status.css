@@ -142,12 +142,23 @@ progress::-moz-progress-bar { background: var(--ink); }
 footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 6px 20px;
   padding: 0 20px 18px;
   color: var(--soft);
   font-size: clamp(0.9rem, 2.7vw, 1.15rem);
 }
+.wifi {
+  padding: 16px 20px;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.wifi[hidden] { display: none; }
+.wifi:active { background: var(--line); }
 .link::before {
   content: "";
   display: inline-block;
