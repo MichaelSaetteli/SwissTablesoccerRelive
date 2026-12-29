@@ -170,3 +170,148 @@ def test_progress_callback_is_invoked(fake_ssd) -> None:
     assert len(calls) == plan.total_files
     # Final call: all files done.
     assert calls[-1][0] == plan.total_files
+
+
+def test_execute_archive_with_empty_plan_is_an_error(tmp_path: Path) -> None:
+    """0 of 0 files verified must not pass for a successful archive."""
+    hdd = tmp_path / "hdd"
+    hdd.mkdir()
+    (tmp_path / "work").mkdir()
+    plan = build_archive_plan(
+        tournament_name="Leer", archive_root=hdd,
+        sources={"Doppel": {"work": tmp_path / "work"}},
+    )
+    result = execute_archive(plan, delete_source=True)
+    assert result.state == "error"
+    assert "Nichts zu archivieren" in result.error
+    assert result.source_deleted is False
+    # no folder and no archiv_meta.json that would look like an archive
+    assert list(hdd.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# A second run never overwrites what is already archived
+# ---------------------------------------------------------------------------
+
+def _run(tmp_path: Path, files, *, delete_source=True):
+    """Archive work_/ with exactly *files* ({relative path: content})."""
+    work, hdd = tmp_path / "work", tmp_path / "hdd"
+    hdd.mkdir(exist_ok=True)
+    for rel, data in files.items():
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_bytes(data)
+    plan = build_archive_plan(
+        tournament_name="Bern", archive_root=hdd, date_prefix="2026-05",
+        sources={"Einzel": {"work": work}},
+    )
+    return plan, execute_archive(plan, delete_source=delete_source)
+
+
+def _archived(tmp_path: Path):
+    hdd = tmp_path / "hdd"
+    return {p.relative_to(hdd).as_posix(): p.read_bytes()
+            for p in hdd.rglob("*.mp4*")}
+
+
+def test_second_run_with_same_names_gets_its_own_folder(tmp_path) -> None:
+    """Saturday and Sunday both produce ET01/video_001.mp4."""
+    for day in (b"saturday", b"sunday", b"holiday monday"):
+        _plan, result = _run(tmp_path, {"ET01/video_001.mp4": day})
+        assert result.state == "done"
+    assert _archived(tmp_path) == {
+        "2026-05-Bern/work_einzel/ET01/video_001.mp4": b"saturday",
+        "2026-05-Bern_2/work_einzel/ET01/video_001.mp4": b"sunday",
+        "2026-05-Bern_3/work_einzel/ET01/video_001.mp4": b"holiday monday",
+    }
+
+
+def test_same_size_but_other_recording_time_is_a_different_file(
+    tmp_path,
+) -> None:
+    import os
+    _run(tmp_path, {"ET01/video_001.mp4": b"AAAA"})
+    clip = tmp_path / "work" / "ET01" / "video_001.mp4"
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    clip.write_bytes(b"BBBB")
+    os.utime(clip, (clip.stat().st_atime, clip.stat().st_mtime + 86400))
+    plan = build_archive_plan(
+        tournament_name="Bern", archive_root=tmp_path / "hdd",
+        date_prefix="2026-05",
+        sources={"Einzel": {"work": tmp_path / "work"}},
+    )
+    assert plan.part == 2
+
+
+def test_same_size_and_time_but_other_content_is_refused(tmp_path) -> None:
+    import os
+    _run(tmp_path, {"ET01/video_001.mp4": b"AAAA"})
+    old = tmp_path / "hdd/2026-05-Bern/work_einzel/ET01/video_001.mp4"
+    clip = tmp_path / "work" / "ET01" / "video_001.mp4"
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    clip.write_bytes(b"BBBB")
+    os.utime(clip, (old.stat().st_atime, old.stat().st_mtime))
+    _plan, result = _run(tmp_path, {})
+    assert result.state == "error"
+    assert old.read_bytes() == b"AAAA"
+    assert clip.read_bytes() == b"BBBB"
+
+
+def test_repeated_or_extended_run_stays_in_the_folder(tmp_path) -> None:
+    _run(tmp_path, {"ET01/video_001.mp4": b"a"}, delete_source=False)
+    work = tmp_path / "work"
+    (work / "ET02").mkdir()
+    (work / "ET02" / "video_001.mp4").write_bytes(b"new table")
+    # Regenerated Synology metadata must not force a new folder either.
+    for base in (work, tmp_path / "hdd" / "2026-05-Bern" / "work_einzel"):
+        (base / "@eaDir").mkdir()
+        (base / "@eaDir" / "x").write_bytes(str(base).encode())
+
+    plan, result = _run(tmp_path, {})
+    assert plan.part == 1
+    assert result.state == "done"
+    assert len(_archived(tmp_path)) == 2
+
+
+def test_execute_refuses_to_overwrite_a_file_added_after_planning(
+    tmp_path,
+) -> None:
+    work, hdd = tmp_path / "work", tmp_path / "hdd"
+    (work / "ET01").mkdir(parents=True)
+    hdd.mkdir()
+    (work / "ET01" / "video_001.mp4").write_bytes(b"new")
+    plan = build_archive_plan(
+        tournament_name="Bern", archive_root=hdd,
+        sources={"Einzel": {"work": work}},
+    )
+    target = Path(plan.files[0].target)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"already there")
+
+    result = execute_archive(plan, delete_source=True)
+    assert result.state == "error"
+    assert target.read_bytes() == b"already there"
+    assert (work / "ET01" / "video_001.mp4").exists()
+
+
+@pytest.mark.parametrize("failure", ["copy", "hash"])
+def test_failed_copy_leaves_nothing_under_the_final_name(
+    tmp_path, monkeypatch, failure,
+) -> None:
+    def broken_copy(_src, dst):
+        Path(dst).write_bytes(b"half")
+        raise OSError(28, "No space left on device")
+
+    if failure == "copy":
+        monkeypatch.setattr("archive.archiver.shutil.copy2", broken_copy)
+    else:
+        hashes = iter(["a", "b"])
+        monkeypatch.setattr("archive.archiver.sha256_of",
+                            lambda _p: next(hashes))
+    _plan, result = _run(tmp_path, {"ET01/video_001.mp4": b"whole"})
+    assert result.state == "error"
+    assert _archived(tmp_path) == {}
+
+    # The retry is not pushed into a second folder by leftovers.
+    monkeypatch.undo()
+    plan, result = _run(tmp_path, {})
+    assert (plan.part, result.state) == (1, "done")

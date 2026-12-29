@@ -128,7 +128,8 @@
             Verschiebt verarbeitete Daten verifiziert auf die HDD, um die
             SSD freizuhalten. Erst nach erfolgreicher SHA-256-Pruefung wird
             die SSD geleert. Retention loescht alte Staging-Ordner nach
-            {{ '%d'|format(7) }} Tagen (konfigurierbar).
+            {{ '%d'|format(7) }} Tagen (konfigurierbar). Die Originale
+            bleiben auf der SSD, bis sie im Tab System archiviert sind.
           </p>
           <p class="tiering-status">
             Status: <strong data-field="tiering_state">--</strong>
@@ -377,6 +378,7 @@
           <strong data-field="archive_plan_gb">--</strong> GB
           → <code data-field="archive_plan_target">--</code>
         </p>
+        <p class="hint" data-field="archive_plan_message"></p>
         <label class="inline">
           <input type="checkbox" data-field="archive_delete_source" checked>
           SSD-Originale nach erfolgreicher Verifikation loeschen

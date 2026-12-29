@@ -171,3 +171,30 @@ def test_list_runs_filtered_by_tournament(conn) -> None:
     start_run(conn, tournament_id=b.id, discipline="Doppel", folder_name="ET02")
     a_runs = list_runs(conn, tournament_id=a.id)
     assert len(a_runs) == 1 and a_runs[0].folder_name == "ET01"
+
+
+def test_archives_gain_discipline_column_on_old_databases(tmp_path):
+    """Existing rows survive the migration and get no discipline."""
+    import sqlite3
+
+    from db.schema import ensure_schema
+
+    conn = sqlite3.connect(str(tmp_path / "old.db"))
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE archives (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "tournament_id INTEGER NOT NULL, archive_path TEXT NOT NULL, "
+        "started_at TEXT NOT NULL, finished_at TEXT, state TEXT NOT NULL, "
+        "bytes_copied INTEGER DEFAULT 0, files_verified INTEGER DEFAULT 0, "
+        "files_total INTEGER DEFAULT 0, error TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO archives (tournament_id, archive_path, started_at, state) "
+        "VALUES (1, '/hdd/x', 't', 'done')"
+    )
+    ensure_schema(conn)
+    ensure_schema(conn)                  # idempotent
+    row = conn.execute("SELECT * FROM archives").fetchone()
+    assert row["archive_path"] == "/hdd/x"
+    assert row["discipline"] is None
+    conn.close()

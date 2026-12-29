@@ -133,8 +133,9 @@ sind gebaut. Offen sind der bestätigte Durchlauf von der Karte bis zum Video
 und zum Archiv, die Upload-Box und die Umstellung des Betriebs. Reihenfolge:
 Etappen in [`docs/KONZEPT.md`](docs/KONZEPT.md).
 
-**Vor jedem Auslagern archivieren.** Wird zuerst ausgelagert (`tiering`), findet
-das Archiv die Originale nicht mehr, und sie werden nach 7 Tagen gelöscht.
+**Vor jedem Auslagern archivieren.** Der Code hält Originale zurück, bis sie im
+Archiv nachgewiesen sind (`services.originals_archived`). Diese Prüfung nicht
+umgehen: Ohne sie löscht die Auslagerung (`tiering`) die einzige Kopie nach 7 Tagen.
 Details: Abschnitt 8 in `docs/ARCHITECTURE.md`.
 
 ## Claude Code Instanzen

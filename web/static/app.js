@@ -114,6 +114,11 @@
     el.textContent = txt;
   }
 
+  function keptMessage(kept) {
+    return "Nicht geloescht, weil Originale darin noch nicht archiviert " +
+           `sind: ${kept.join(", ")}.`;
+  }
+
   function renderTiering(panel, t) {
     const stateEl = panel.querySelector('[data-field="tiering_state"]');
     const detailEl = panel.querySelector('[data-field="tiering_detail"]');
@@ -123,13 +128,15 @@
                      done: "abgeschlossen", error: "Fehler" };
     stateEl.textContent = labels[state] || state;
     if (!detailEl) return;
+    let detail = "";
     if (state === "done" && t.bytes_freed != null) {
-      detailEl.textContent = ` (${fmtBytes(t.bytes_freed)} verschoben)`;
+      detail = ` (${fmtBytes(t.bytes_freed)} verschoben)`;
     } else if (state === "error" && t.error) {
-      detailEl.textContent = ` (${t.error})`;
-    } else {
-      detailEl.textContent = "";
+      detail = ` (${t.error})`;
     }
+    if (t && t.notice) detail += ` – ${t.notice}`;
+    if (t && t.kept && t.kept.length) detail += ` – ${keptMessage(t.kept)}`;
+    detailEl.textContent = detail;
   }
 
   function renderEstimate(panel, est) {
@@ -491,8 +498,10 @@
           });
           const body = await res.json().catch(() => ({}));
           if (res.ok) {
+            const kept = (body.kept || []).map(p => p.split(/[\\/]/).pop());
             alert(`Aufgeraeumt: ${(body.deleted || []).length} Ordner, ` +
-                  `${fmtBytes(body.bytes_freed || 0)} frei.`);
+                  `${fmtBytes(body.bytes_freed || 0)} frei.` +
+                  (kept.length ? `\n\n${keptMessage(kept)}` : ""));
           } else {
             alert("Sweep abgelehnt: " + (body.error || res.status));
           }
@@ -916,10 +925,18 @@
         return;
       }
       const plan = await res.json();
+      if (plan.error || !plan.total_files) {
+        // Nothing to start: hide a preview left over from an earlier plan.
+        lastPlan = null;
+        preview.hidden = true;
+        alert(plan.error ? "Plan-Fehler: " + plan.error : plan.message);
+        return;
+      }
       lastPlan = { ...data, plan };
       preview.querySelector('[data-field="archive_plan_files"]').textContent = plan.total_files;
       preview.querySelector('[data-field="archive_plan_gb"]').textContent = plan.total_gb;
       preview.querySelector('[data-field="archive_plan_target"]').textContent = plan.archive_root;
+      preview.querySelector('[data-field="archive_plan_message"]').textContent = plan.message || "";
       preview.hidden = false;
     });
 
@@ -948,7 +965,8 @@
         }),
       });
       if (!res.ok) {
-        alert("Archive-Start fehlgeschlagen: " + res.status);
+        const err = await res.json().catch(() => ({}));
+        alert("Archivierung nicht gestartet: " + (err.error || res.status));
         return;
       }
       alert("Archivierung gestartet - Status in der Verlaufstabelle.");
@@ -1022,6 +1040,12 @@
     });
   }
 
+  function archiveStateText(a) {
+    const labels = { running: "laeuft...", done: "abgeschlossen", error: "Fehler" };
+    const label = labels[a.state] || a.state;
+    return a.state === "error" && a.error ? `${label}: ${a.error}` : label;
+  }
+
   async function loadArchives() {
     const tbody = document.querySelector('[data-field="archives_rows"] tbody');
     if (!tbody) return;
@@ -1043,7 +1067,7 @@
         <tr>
           <td>${escapeHtml(a.tournament_name || '--')}</td>
           <td><code>${escapeHtml(a.archive_path)}</code></td>
-          <td class="run-${escapeHtml(a.state)}">${escapeHtml(a.state)}</td>
+          <td class="run-${escapeHtml(a.state)}">${escapeHtml(archiveStateText(a))}</td>
           <td>${a.files_verified}/${a.files_total}</td>
           <td>${fmtBytes(a.bytes_copied || 0)}</td>
         </tr>

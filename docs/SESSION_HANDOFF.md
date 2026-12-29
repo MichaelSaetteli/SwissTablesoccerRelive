@@ -47,10 +47,11 @@ Konzept). Das heisst:
 1. **Zuerst beide Configs prüfen.** Zeigt `config_doppel.json` noch auf
    `/volume2/...`, startet der Container mit dem neuen Stand **gar nicht**, auch
    Einzel und die Weboberfläche nicht. Das ist gewollt (INV-1).
-2. **Zuerst archivieren, dann auslagern.** Sonst findet das Archiv die Originale
-   nicht mehr, und sie werden nach 7 Tagen gelöscht. Auf der NAS nachsehen, ob
-   `tiering.staging_root` gesetzt und `tiering.auto_enabled` an ist. Details:
-   [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
+2. **Zuerst archivieren, dann auslagern.** Der neue Stand erzwingt das; der
+   Stand, der heute auf der NAS läuft, noch nicht. Dort würden Originale nach
+   7 Tagen gelöscht. Vor dem Umstellen auf der NAS nachsehen, ob
+   `tiering.staging_root` gesetzt und `tiering.auto_enabled` an ist und ob schon
+   Originale ausgelagert sind. Details: [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
 3. Bis dahin gilt Punkt 6 in §7 weiter: Die NAS braucht einen Branch mit
    `/api/upload/*`. `main` hat das erst nach dem Merge.
 

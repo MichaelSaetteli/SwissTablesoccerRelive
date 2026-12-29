@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS archives (
     files_verified  INTEGER DEFAULT 0,
     files_total     INTEGER DEFAULT 0,
     error           TEXT,
+    -- NULL on rows written before this column existed: such a row never
+    -- counts as proof that a discipline's originals are archived.
+    discipline      TEXT,
     FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
 );
 
@@ -241,6 +244,13 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             "ALTER TABLE tournaments ADD COLUMN "
             "expected_cards_einzel INTEGER NOT NULL DEFAULT 0"
         )
+
+    # ---- Migration: archives remember which discipline they cover ----
+    archive_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(archives)")
+    }
+    if "discipline" not in archive_cols:
+        conn.execute("ALTER TABLE archives ADD COLUMN discipline TEXT")
 
 
 # ---------------------------------------------------------------------------

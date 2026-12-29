@@ -288,3 +288,60 @@ def test_archive_execute_runs_background(app_with_config, tmp_path) -> None:
     archives = client.get("/api/archives/Doppel").get_json()["archives"]
     assert archives and archives[0]["state"] == "done"
     assert archives[0]["files_verified"] >= 1
+
+
+def _archive_payload(client, tmp_path) -> str:
+    t = client.post("/api/tournaments/Doppel",
+                    data=json.dumps({"name": "X"}),
+                    content_type="application/json").get_json()
+    archive_root = tmp_path / "hdd"
+    archive_root.mkdir()
+    return json.dumps({
+        "tournament_id": t["id"], "archive_root": str(archive_root),
+        "confirm": "yes",
+    })
+
+
+@pytest.mark.parametrize("busy_with", ["pipeline", "upload"])
+def test_archive_execute_refused_while_busy(
+    app_with_config, tmp_path, monkeypatch, busy_with,
+) -> None:
+    from watcher.status import State, StatusWriter, status_path_for
+    from web import services
+    from youtube.upload_status import UploadState
+
+    app, configs = app_with_config
+    client = app.test_client()
+    _login(client)
+    cfg = configs["Doppel"]
+    payload = _archive_payload(client, tmp_path)
+
+    if busy_with == "pipeline":
+        StatusWriter(status_path_for(cfg), cfg.discipline).update(
+            state=State.MERGING)
+    else:
+        status = services.get_upload_status(cfg)
+        status.state = UploadState.UPLOADING
+        monkeypatch.setattr(services, "get_upload_status", lambda _c: status)
+
+    started = []
+    monkeypatch.setattr(services, "start_archive_async",
+                        lambda *a, **kw: started.append(kw))
+    res = client.post("/api/archive/Doppel/execute", data=payload,
+                      content_type="application/json")
+    assert res.status_code == 409
+    assert "Doppel arbeitet gerade" in res.get_json()["error"]
+    assert started == []
+
+
+def test_archive_plan_without_files_explains_itself(
+    app_with_config, tmp_path,
+) -> None:
+    app, _configs = app_with_config
+    client = app.test_client()
+    _login(client)
+    payload = _archive_payload(client, tmp_path)
+    plan = client.post("/api/archive/Doppel/plan", data=payload,
+                       content_type="application/json").get_json()
+    assert plan["total_files"] == 0
+    assert "Nichts zu archivieren" in plan["message"]

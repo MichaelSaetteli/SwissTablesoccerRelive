@@ -1,17 +1,17 @@
 # Test-Status
 
-Stand: 29.12.2026, Branch `chore/etappe1-zusammenfuehren` (alle Arbeits-Branches
-zusammengeführt, siehe [`KONZEPT.md`](KONZEPT.md), Etappe 1).
+Stand: 29.12.2026, Branch `fix/archive-before-tiering` (Schutz der Originale vor
+dem Löschen), samt Upload-Box aus `main`.
 
 ## Ergebnis
 
-Insgesamt **515 Tests**, davon 5 End-to-End-Tests mit echtem FFmpeg.
+Insgesamt **710 Tests**, davon 5 End-to-End-Tests mit echtem FFmpeg.
 
 | Umgebung | Ergebnis |
 |---|---|
-| GitHub Actions, Linux, Python 3.11 (wie im Container), mit FFmpeg | 491 grün, 0 rot, 24 nicht gelaufen (PySide6 fehlt dort) |
-| GitHub Actions, Linux, Python 3.9, mit FFmpeg | 491 grün, 0 rot, 24 nicht gelaufen (PySide6 fehlt dort) |
-| Lokal, Windows 11, Python 3.13, mit FFmpeg und PySide6 | 503 grün, 12 rot aus Plattform-Gründen (unten) |
+| GitHub Actions, Linux, Python 3.11 (wie im Container), mit FFmpeg | 676 grün, 0 rot, 34 nicht gelaufen (24 ohne PySide6, 10 der Box brauchen root und laufen im eigenen Job) |
+| GitHub Actions, Linux, Python 3.9, mit FFmpeg | 676 grün, 0 rot, 34 nicht gelaufen (24 ohne PySide6, 10 der Box brauchen root und laufen im eigenen Job) |
+| Lokal, Windows 11, Python 3.13, mit FFmpeg und PySide6 | 681 grün, 12 rot aus Plattform-Gründen (unten), 17 der Box nur unter Linux |
 
 Die 24 Tests der Programmoberfläche (`test_client_ui.py`,
 `test_client_dcim_dialog.py`) laufen auf GitHub nicht, weil dort PySide6 fehlt.
@@ -58,15 +58,23 @@ Ohne Bildschirm zusätzlich `QT_QPA_PLATFORM=offscreen` setzen.
 |---|---|---|
 | `pipeline/`: Config samt INV-1, Verschieben, Aufteilen, Umbenennen, Zusammenfügen | `test_config_loader`, `test_save_config`, `test_movefiles`, `test_organize_folders`, `test_rename_mp4`, `test_merge_ffmpeg` | 61 |
 | `watcher/`: Runner, Neustart, Steuerung, Schätzung, Speicherplatz, Speedtest | `test_pipeline_runner`, `test_restart_flow`, `test_folder_watcher`, `test_status`, `test_control`, `test_storage_watcher`, `test_speedtest`, `test_estimates`, `test_estimate_service` | 73 |
-| `archive/`: Archiv samt Originalen, Auslagerung, Aufbewahrungsfrist | `test_archiver`, `test_archive_service`, `test_tiering`, `test_tiering_scheduler`, `test_tiering_service` | 32 |
-| `web/` und `db/` | `test_web_app`, `test_dashboard_api`, `test_m2_api`, `test_app_main`, `test_db`, `test_optimizations`, `test_dockerfile` | 87 |
+| `archive/`: Archiv samt Originalen, Auslagerung, Aufbewahrungsfrist | `test_archiver`, `test_archive_service`, `test_tiering`, `test_tiering_scheduler`, `test_tiering_service` | 64 |
+| `web/` und `db/` | `test_web_app`, `test_dashboard_api`, `test_m2_api`, `test_app_main`, `test_db`, `test_optimizations`, `test_dockerfile` | 91 |
 | `youtube/` | `test_metadata_builder`, `test_upload_status`, `test_upload_throughput`, `test_youtube_uploader` | 37 |
 | Karten-Upload, Server (`upload_staging/`) | `test_upload_api`, `test_upload_atomic_handoff`, `test_upload_db`, `test_upload_manifest`, `test_upload_paths`, `test_upload_service` | 59 |
 | Karten-Upload, Client (`upload_client/`) | `test_client_*`, `test_prepare_card` | 161 |
+| Upload-Box (`upload_box/`, `web/box_status.py`) | `test_box_*` | 159 |
 | End-to-End | `tests/e2e/` | 5 |
 
 ## Behoben am 29.12.2026
 
+* **Auslagern vor Archivieren löschte Originale.** Jetzt abgesichert und getestet:
+  Auslagern von Hand und automatisch, Löschen nach der Frist, schon ausgelagerte
+  Ordner, unvollständige und fremde Archive (`test_tiering_service.py`).
+* **Ein zweites Archiv desselben Turniers überschrieb das erste.** Jetzt kommt es
+  in einen eigenen Ordner (`test_archiver.py`, `test_tiering_service.py`).
+* **Ein leeres Archiv galt als Erfolg**, und das Archivieren lief auch während
+  einer Verarbeitung an. Beides wird jetzt abgelehnt und getestet.
 * **GitHub meldete rote Tests als grün.** Die Ausgabe von `pytest` lief durch
   `tee`, dabei ging der Fehlercode verloren. Jetzt mit `pipefail`. Frühere grüne
   Haken auf GitHub sind darum kein Beweis.
@@ -77,8 +85,6 @@ Ohne Bildschirm zusätzlich `QT_QPA_PLATFORM=offscreen` setzen.
 
 ## Lücken
 
-* Kein Test prüft die Reihenfolge Auslagern vor Archivieren. Heute gehen dabei
-  Originale verloren ([`ARCHITECTURE.md`](ARCHITECTURE.md) §8).
 * Der Durchlauf Karte → Freigabe → Video → YouTube → Archiv ist nie mit echtem
   Material am Stück bestätigt.
 * Echte Anmeldung bei YouTube, echter Watchdog auf dem Dateisystem der NAS sowie
