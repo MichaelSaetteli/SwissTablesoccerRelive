@@ -297,8 +297,9 @@ def test_service_update_and_rollback_with_real_systemd(tmp_path) -> None:
 
         # Neither does one that would run but could never update again.
         service.write_text(good, encoding="utf-8")
-        with patience.open("a", encoding="utf-8") as fh:
-            fh.write("\nimport does_not_exist\n")
+        patience.write_text(patience.read_text(encoding="utf-8").replace(
+            "import argparse\n", "import argparse\nimport does_not_exist\n"),
+            encoding="utf-8")
         publish("no way back")
         assert not start_update()
         assert updater.current_sha() == second
