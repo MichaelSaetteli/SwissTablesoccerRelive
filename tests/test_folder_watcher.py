@@ -198,3 +198,91 @@ def test_stop_cancels_pending_timer(doppel_config_path: Path) -> None:
     # Subsequent events are ignored.
     watcher._on_event()
     assert len(FakeTimer.instances) == 1
+
+
+# ---------------------------------------------------------------------------
+# Cards that arrive while the pipeline cannot start
+# ---------------------------------------------------------------------------
+
+def _watcher_with_card(config_path: Path, runner) -> tuple:
+    watcher, cfg = _build_watcher(config_path, runner=runner)
+    cfg.paths.eingang.mkdir(parents=True)
+    (cfg.paths.eingang / "ET04").mkdir()
+    make_mp4(cfg.paths.eingang / "ET04", "v.mp4")
+    return watcher, cfg
+
+
+def test_card_waits_for_the_running_pipeline(doppel_config_path: Path) -> None:
+    from watcher.pipeline_runner import PipelineNotReadyError
+
+    runner = StubRunner(raise_exc=PipelineNotReadyError("already running"))
+    watcher, _ = _watcher_with_card(doppel_config_path, runner)
+
+    assert watcher.check_and_trigger() is False
+    assert [t.started for t in FakeTimer.instances] == [True]
+
+    runner.raise_exc = None
+    assert watcher.check_and_trigger() is True
+    assert len(FakeTimer.instances) == 1
+
+
+def test_waiting_leaves_the_status_of_the_running_card_alone(
+    doppel_config_path: Path,
+) -> None:
+    from watcher import pipeline_runner
+    from watcher.status import State, read_status
+
+    watcher, cfg = _watcher_with_card(
+        doppel_config_path, pipeline_runner.run_pipeline)
+    StatusWriter(status_path_for(cfg), "Doppel").update(state=State.MERGING)
+
+    lock = pipeline_runner._lock_for(cfg)
+    assert lock.acquire(blocking=False)
+    try:
+        assert watcher.check_and_trigger() is False
+    finally:
+        lock.release()
+    assert read_status(status_path_for(cfg)).state == State.MERGING
+    assert len(FakeTimer.instances) == 1
+
+
+def test_card_waits_while_paused(doppel_config_path: Path) -> None:
+    from db import open_db, set_paused
+    from watcher.pipeline_runner import run_pipeline
+
+    watcher, cfg = _watcher_with_card(doppel_config_path, run_pipeline)
+    set_paused(open_db(cfg.source_path.parent / "runs.db"), "Doppel", True)
+
+    assert watcher.check_and_trigger() is False
+    assert len(FakeTimer.instances) == 1
+
+
+def test_real_error_is_not_retried_and_stays_visible(
+    monkeypatch, doppel_config_path: Path,
+) -> None:
+    from watcher import pipeline_runner
+    from watcher.status import State, read_status
+
+    def no_space(folders, output_dir):
+        raise pipeline_runner.PipelineRunError("Not enough free space")
+
+    monkeypatch.setattr(pipeline_runner, "check_disk_space", no_space)
+    watcher, cfg = _watcher_with_card(
+        doppel_config_path, pipeline_runner.run_pipeline)
+
+    assert watcher.check_and_trigger() is False
+    assert FakeTimer.instances == []
+    status = read_status(status_path_for(cfg))
+    assert status.state == State.ERROR
+    assert "free space" in status.error
+
+
+def test_start_picks_up_a_card_that_is_already_there(
+    doppel_config_path: Path,
+) -> None:
+    watcher, _ = _watcher_with_card(doppel_config_path, StubRunner())
+    watcher.start()
+    try:
+        assert FakeTimer.instances and FakeTimer.instances[-1].started
+    finally:
+        watcher.stop()

@@ -83,6 +83,18 @@ def extract_kamera(filename: str) -> str:
     return parts[2]
 
 
+# "Part {nummer}" numbered the videos of a batch, not the parts of a table.
+# Templates saved by operators still contain it.
+_OLD_PART_RE = re.compile(r"\s*\(?Part \{nummer\}\)?")
+_FILE_PART_RE = re.compile(r" \(?Part (\d+)\)?$")
+
+
+def extract_part(filename: str) -> str:
+    """Return ``"(Part 2)"`` for a split table's video, else ``""``."""
+    match = _FILE_PART_RE.search(Path(filename).stem)
+    return f"(Part {match.group(1)})" if match else ""
+
+
 def build_context(
     config: PipelineConfig,
     filename: str,
@@ -111,12 +123,14 @@ def build_video_metadata(
 ) -> VideoMetadata:
     yt = config.youtube
     context = build_context(config, filename, nummer)
-    title = safe_format(str(yt.get("title_template", "")), context).strip()
+    template = _OLD_PART_RE.sub("", str(yt.get("title_template", "")))
+    title = safe_format(template, context).strip()
+    part = extract_part(filename)
+    suffix = f" {part}" if part else ""
     description = safe_format(
         str(yt.get("description_template", "")), context,
     ).strip()
-    if len(title) > TITLE_MAX_LEN:
-        title = title[:TITLE_MAX_LEN]
+    title = (title[:TITLE_MAX_LEN - len(suffix)] + suffix).strip()
     if len(description) > DESCRIPTION_MAX_LEN:
         description = description[:DESCRIPTION_MAX_LEN]
     return VideoMetadata(

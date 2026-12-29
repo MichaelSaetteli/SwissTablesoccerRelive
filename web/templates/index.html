@@ -150,8 +150,9 @@
             Schema:
             <code>{jahr} {sts_nummer} {tischnummer} {turniername} {disziplin} [{part}].mp4</code><br>
             <em>Tischnummer</em> kommt aus dem Ordnernamen (ET01 -> T01).
-            <em>Part</em> ist optional - bei Splits (>24 MP4s) wird er
-            automatisch durch "Part 1", "Part 2", ... ersetzt.
+            <em>Part</em> ist optional - ab 12 Stunden wird das
+            Video aufgeteilt und Part automatisch durch "(Part 1)",
+            "(Part 2)", ... ersetzt.
           </p>
           <form data-form="filename">
             <label>Jahr
@@ -196,7 +197,7 @@
             </label>
             <label>Titel-Template
               <input type="text" name="title_template"
-                     placeholder="{turniername} {disziplin} {kamera} Part {nummer}">
+                     placeholder="{turniername} {disziplin} {kamera}">
             </label>
             <label>Beschreibungs-Template
               <textarea name="description_template" rows="3"></textarea>

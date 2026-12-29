@@ -11,6 +11,9 @@ Algorithm (rev 2 - was a 1-Hz polling loop, is now timer-driven):
      ``check_and_trigger``.
   3. ``check_and_trigger`` is also the public test seam: tests can
      drive it directly without spinning up watchdog.
+  4. If the pipeline is busy or paused, the check is repeated every
+     ``quiet_seconds``. A finished run causes no event in eingang, so a
+     card that arrived meanwhile would otherwise wait forever.
 
 Compared to the previous polling-based design this watcher consumes
 zero CPU when no events arrive and reacts immediately when the eingang
@@ -28,11 +31,12 @@ from typing import Callable, Optional
 from pipeline.config_loader import PipelineConfig
 
 from .pipeline_runner import (
+    PipelineNotReadyError,
     PipelineRunError,
     detect_folders,
     run_pipeline,
 )
-from .status import State, StatusWriter, status_path_for
+from .status import StatusWriter, status_path_for
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -105,6 +109,8 @@ class FolderWatcher:
         self._writer.append_log(
             f"Watcher started on {eingang} (quiet={self.quiet_seconds}s)"
         )
+        if detect_folders(eingang):
+            self._on_event()  # arrived while the watcher was off
 
     def stop(self) -> None:
         with self._timer_lock:
@@ -156,12 +162,20 @@ class FolderWatcher:
         folders = detect_folders(self.config.paths.eingang)
         if not folders:
             return False
-        self._writer.update(state=State.DETECTING)
         try:
             self._runner(self.config)
             return True
+        except PipelineNotReadyError as exc:
+            # The status file belongs to the running card: do not touch it.
+            log.info("card waits: %s", exc)
+            self._on_event()
+            return False
         except PipelineRunError as exc:
             log.warning("pipeline run skipped: %s", exc)
+            # Re-read first, or our old copy would hide the reported error.
+            self._writer = StatusWriter(
+                status_path_for(self.config), self.config.discipline,
+            )
             self._writer.append_log(f"Run skipped: {exc}")
             return False
 

@@ -93,7 +93,8 @@ def test_build_video_metadata_renders_full_template(doppel_config_path: Path) ->
     )
     meta = build_video_metadata(cfg, "2026 STS2 T01 Seetal Doppel.mp4", nummer=2)
 
-    assert meta.title == "STS Bern 2026 Doppel T01 Part 2"
+    # Not split: the position in the batch is not a part number.
+    assert meta.title == "STS Bern 2026 Doppel T01"
     assert meta.description == "Aufnahme vom 17. Mai 2026 in Bern. Kamera: T01."
     assert meta.context["nummer"] == "2"
 
@@ -118,6 +119,31 @@ def test_build_upload_batch_assigns_sequential_nummer(doppel_config_path: Path) 
     batch = build_upload_batch(cfg, files)
     titles = [m.title for m in batch]
     assert titles == ["T01#1", "T02#2", "T03#3"]
+
+
+def test_titles_carry_the_part_of_the_table(doppel_config_path: Path) -> None:
+    cfg = load_config(doppel_config_path)
+    files = [
+        "2026 STS2 T01 Seetal Doppel (Part 1).mp4",
+        "2026 STS2 T01 Seetal Doppel (Part 2).mp4",
+        "2026 STS2 T02 Seetal Doppel.mp4",
+        "2026 STS2 T03 Seetal Doppel Part 1.mp4",  # merged by an older version
+    ]
+    want = ["Seetal T01 (Part 1)", "Seetal T01 (Part 2)",
+            "Seetal T02", "Seetal T03 (Part 1)"]
+    for template in ("{turniername} {kamera}",
+                     "{turniername} {kamera} Part {nummer}",
+                     "{turniername} {kamera} (Part {nummer})"):
+        cfg.youtube["title_template"] = template
+        assert [m.title for m in build_upload_batch(cfg, files)] == want
+
+
+def test_part_survives_a_title_that_is_too_long(doppel_config_path: Path) -> None:
+    cfg = load_config(doppel_config_path)
+    cfg.youtube["title_template"] = "X" * 200
+    meta = build_video_metadata(cfg, "2026 STS2 T01 a b (Part 2).mp4", nummer=1)
+    assert len(meta.title) == 100
+    assert meta.title.endswith("X (Part 2)")
 
 
 def test_build_upload_batch_empty_input(doppel_config_path: Path) -> None:

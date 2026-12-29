@@ -22,6 +22,32 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 
 ---
 
+## 2026-12-29 — Aufteilen nach 12 Stunden, nur neue Karten zusammenfügen
+
+**Operator-Entscheid:** Ein Video ist höchstens 12 Stunden lang. Längere Karten
+werden aufgeteilt: immer volle 12 Stunden, der Rest kommt in ein kürzeres Video
+(28 h = 12 h + 12 h + 4 h). Die Teile heissen `<Video-Name> (Part 1)`,
+`<Video-Name> (Part 2)` und so weiter, in der Datei und im YouTube-Titel.
+
+**Umsetzung:**
+* Geteilt wird zwischen zwei Aufnahmen, nie mitten in einer. Ein Teil enthält so
+  viele ganze Aufnahmen, wie in 12 h passen. Die Grenze steht in
+  `ffmpeg.max_video_hours` (Vorgabe 12). Die Zahl 24 aus `max_files_per_folder`
+  gilt nur noch, wenn die Länge einer Aufnahme nicht lesbar ist.
+* 24 Aufnahmen der heutigen Kameras ergeben genau 12:00:00. YouTube nennt als
+  Grenze «12 hours», ohne zu sagen, ob genau 12 h noch gehen. Lehnt YouTube ein
+  solches Video ab: `max_video_hours` auf 11.9 setzen.
+* `Part {nummer}` in gespeicherten Titel-Vorlagen wird ignoriert. Es zählte die
+  Videos eines Uploads durch, nicht die Teile eines Tisches.
+
+**Pipeline, Anlass Probe auf der NAS:** Ein Lauf verarbeitet nur die neuen Karten
+und solche, deren Lauf unterbrochen wurde. Vorher fügte jede neue Karte alle
+Karten in `work/` nochmals zusammen. Eine Karte, die während eines Laufs oder
+einer Pause ankommt, startet danach von selbst; vorher blieb sie liegen.
+Fehlerhafte Karten startet der Operator neu.
+
+---
+
 ## 2026-12-29 — Upload-Box: Verbindung, Statusmeldung, Kartennamen
 
 **Operator-Entscheide:**
@@ -195,6 +221,8 @@ Ordnern ablegen (heute manuell, siehe Luecke A).
 ---
 
 ## (vor 2026-05-24) — 24-Clip-Limit pro Merge, automatisches Part-Splitting
+
+**Abgelöst am 2026-12-29:** geteilt wird nach Länge, siehe oben.
 
 **Begruendung:** YouTube-Cap = 12 h pro Video. 24 × 30 min = 12 h. Ab dem
 25. Clip splittet `organize_folders` in `ETxx_1` / `ETxx_2`, der Output
