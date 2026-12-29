@@ -155,14 +155,27 @@ def format_ssd(disk: str) -> str:
     """Erase *disk* and return the UUID of its new file system."""
     run("sfdisk", "--quiet", "--wipe", "always", "--wipe-partitions", "always",
         disk, stdin="label: gpt\n,,L\n")
-    run("udevadm", "settle")
-    entry = json.loads(run("lsblk", "--json", "-o", "PATH,TYPE", disk))
-    (part,) = [p["path"] for p in _walk(entry["blockdevices"][0])
-               if p["type"] == "part"]
+    part = _wait_for_partition(disk)
     # No blocks reserved for root: the box is the only user.
     run("mkfs.ext4", "-q", "-F", "-m", "0", "-L", SSD_LABEL, part)
     run("udevadm", "settle")
     return run("blkid", "-s", "UUID", "-o", "value", part).strip()
+
+
+def _wait_for_partition(disk: str, seconds: float = 20) -> str:
+    """The kernel sees the new partition a moment later, or on request."""
+    end = time.monotonic() + seconds
+    while True:
+        subprocess.run(["udevadm", "settle"])
+        entry = json.loads(run("lsblk", "--json", "-o", "PATH,TYPE", disk))
+        parts = [p["path"] for p in _walk(entry["blockdevices"][0])
+                 if p["type"] == "part"]
+        if parts:
+            return parts[0]
+        if time.monotonic() > end:
+            raise Stop("Die SSD reagiert nicht. Bitte aus- und wieder einstecken.")
+        subprocess.run(["partx", "--update", disk], capture_output=True)
+        time.sleep(1)
 
 
 def prepare_ssd() -> str:

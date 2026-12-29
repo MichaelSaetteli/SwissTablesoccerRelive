@@ -144,6 +144,8 @@ def headline(
     pending: int, round_done: bool, link: Optional[NasLink],
 ) -> Dict[str, str]:
     """The one sentence on the screen. The first thing that applies wins."""
+    if not snapshot.started:
+        return _say(IDLE, "Box startet", "Einen Moment bitte.")
     if not snapshot.storage_ok:
         return _say(RED, "SSD nicht gefunden",
                     "Stecker der SSD prüfen. Karten stecken lassen.")

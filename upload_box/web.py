@@ -97,7 +97,7 @@ class WebServer:
     def __init__(self, app: Flask, host: str, port: int) -> None:
         from waitress.server import create_server
         self._server = create_server(app, host=host, port=port, threads=4)
-        self.port: int = self._server.effective_port
+        self.port = int(self._server.effective_port)  # a str at times
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> None:

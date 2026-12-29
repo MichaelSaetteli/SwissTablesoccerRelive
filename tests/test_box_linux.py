@@ -73,7 +73,10 @@ def test_real_cards_end_to_end(tmp_path, make_volume) -> None:
 
     # udev reads the names a moment after the volume appears. The box simply
     # looks again on its next pass; so does this test.
-    wait_until(lambda: {c.label for c in cards()} == {"ET01", "DT02"})
+    try:
+        wait_until(lambda: {c.label for c in cards()} == {"ET01", "DT02"}, 20)
+    except AssertionError:
+        pytest.fail(_sh("lsblk", "-o", "PATH,TYPE,TRAN,RM,FSTYPE,LABEL,UUID"))
     assert all(c.volume_id for c in cards())
 
     ssd = tmp_path / "ssd"
@@ -181,9 +184,12 @@ class GLibKeyFile:
             "k = GLib.KeyFile()\n"
             "k.load_from_data(sys.stdin.read(), -1, GLib.KeyFileFlags.NONE)\n"
             f"print(json.dumps({call}))\n")
-        return json.loads(subprocess.run(
-            ["/usr/bin/python3", "-c", code], input=self._text,
-            capture_output=True, text=True, check=True).stdout)
+        try:
+            return json.loads(subprocess.run(
+                ["/usr/bin/python3", "-c", code], input=self._text,
+                capture_output=True, text=True, check=True).stdout)
+        except subprocess.CalledProcessError as exc:
+            pytest.fail(f"{exc.stderr}\n{self._text}")
 
     def get(self, group: str, key: str) -> str:
         return self._glib(f"k.get_string({group!r}, {key!r})")
