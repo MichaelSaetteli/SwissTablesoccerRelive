@@ -186,6 +186,7 @@ def test_tier_holds_originals_back_until_archived(tmp_path):
 
     out = services.tier_discipline(cfg)
     assert out["ok"] is True
+    assert f"Bern 2026 (ID {_tournament(cfg)})" in out["notice"]
     assert "zuerst im Tab System archivieren" in out["notice"]
     assert original.exists()
     assert list(staging.rglob("final.mp4"))          # videos still move
@@ -273,6 +274,14 @@ def test_archive_inside_the_staging_root_does_not_count(tmp_path):
     out = services.run_retention_sweep_for(cfg)
     assert out["deleted"] == []
     assert list(staging.rglob("video_001.mp4"))
+
+
+def test_tier_without_active_tournament_says_so(tmp_path):
+    staging = tmp_path / "hdd" / "staging"
+    cfg = _make_config(tmp_path, staging_root=staging)
+    _write(cfg.paths.work / "ET01", "video_001.mp4", b"A")
+    assert "kein Turnier aktiv" in services.tier_discipline(cfg)["notice"]
+    assert (cfg.paths.work / "ET01" / "video_001.mp4").exists()
 
 
 @pytest.mark.parametrize("tournament_id", ["active", None])

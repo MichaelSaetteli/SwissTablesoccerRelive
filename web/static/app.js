@@ -134,8 +134,8 @@
     } else if (state === "error" && t.error) {
       detail = ` (${t.error})`;
     }
-    if (t && t.notice) detail += ` ${t.notice}`;
-    if (t && t.kept && t.kept.length) detail += ` ${keptMessage(t.kept)}`;
+    if (t && t.notice) detail += ` – ${t.notice}`;
+    if (t && t.kept && t.kept.length) detail += ` – ${keptMessage(t.kept)}`;
     detailEl.textContent = detail;
   }
 

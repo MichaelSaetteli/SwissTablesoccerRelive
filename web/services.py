@@ -591,11 +591,23 @@ def _set_tiering_status(discipline: str, **fields: object) -> None:
         _tiering_status[discipline] = cur
 
 
-# Shown to the operator as-is.
-ORIGINALS_HELD_MESSAGE = (
-    "Die Originale bleiben auf der SSD, weil sie noch nicht vollstaendig "
-    "archiviert sind. Bitte zuerst im Tab System archivieren."
-)
+def _originals_held_message(active: Dict[str, object]) -> str:
+    """Why originals stay on the SSD; shown to the operator as-is.
+
+    Names the active tournament: an archive made under another tournament
+    ID does not count, which is hard to guess without seeing the ID.
+    """
+    if not active.get("id"):
+        return (
+            "Die Originale bleiben auf der SSD, weil kein Turnier aktiv ist. "
+            "Bitte zuerst das Turnier aktiv setzen und im Tab System "
+            "archivieren."
+        )
+    return (
+        "Die Originale bleiben auf der SSD, weil sie fuer das aktive Turnier "
+        f"{active.get('name')} (ID {active['id']}) noch nicht vollstaendig "
+        "archiviert sind. Bitte zuerst im Tab System archivieren."
+    )
 
 
 def _confirmed_archive_dirs(
@@ -708,7 +720,7 @@ def tier_discipline(
             config, tournament_id=tournament_id, originals_dir=src,
             folder_name=f"work_{config.discipline.lower()}",
         ):
-            notice = ORIGINALS_HELD_MESSAGE
+            notice = _originals_held_message(active)
             continue
         res = stage_to_hdd(
             tournament_name=tournament_name, discipline=config.discipline,
