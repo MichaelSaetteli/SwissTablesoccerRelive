@@ -7,6 +7,7 @@
 
   const el = (id) => document.getElementById(id);
   let failed = 0;
+  let version = null;
 
   function setText(node, value) {
     if (node.textContent !== value) node.textContent = value;
@@ -73,6 +74,9 @@
   }
 
   function show(data) {
+    // After an update the open page still runs the old script.
+    if (version !== null && version !== data.version) window.location.reload();
+    version = data.version;
     setSignal(data.headline.level, data.headline.title, data.headline.text);
     showCards(data);
     showProgress(data.progress);
@@ -80,6 +84,7 @@
     el("nas").dataset.ok = data.nas.ok === null ? "unknown" : String(data.nas.ok);
     setText(el("nas"), data.nas.ok ? "Mit der NAS verbunden" : data.nas.message);
     setText(el("address"), data.address ? `Aufs Handy: ${data.address}` : "");
+    el("wifi").hidden = !data.wifi_setup;
   }
 
   async function poll() {

@@ -80,6 +80,7 @@ class CardView:
 
 @dataclass(frozen=True)
 class Snapshot:
+    started: bool               # False until the first look at the hardware
     storage_ok: bool
     storage_message: str
     free_bytes: int
@@ -109,6 +110,7 @@ class IngestService:
         list_cards: Optional[Callable[[], Sequence[CardDevice]]] = None,
         mounter: Optional[CardMounter] = None,
         is_mount: Callable[[Path], bool] = os.path.ismount,
+        prepare_storage: Callable[[], None] = lambda: None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.config = config
@@ -117,6 +119,7 @@ class IngestService:
             lambda: find_cards(read_block_devices()))
         self._mounter = mounter or CardMounter(config.mount_base)
         self._is_mount = is_mount
+        self._prepare_storage = prepare_storage
         self._clock = clock
         self._lock = threading.RLock()
         self._slots: Dict[str, _Slot] = {}
@@ -131,6 +134,7 @@ class IngestService:
         self._stopping = threading.Event()
         self._storage_ok = False
         self._storage_message = "SSD noch nicht geprüft"
+        self._storage_checked = False
 
     # -- main loop ---------------------------------------------------------
 
@@ -159,6 +163,7 @@ class IngestService:
 
     def _check_storage(self) -> None:
         root = self.config.storage_root
+        self._prepare_storage()
         problem = None
         if self.config.require_storage_mount and not self._is_mount(root):
             problem = "SSD nicht gefunden"
@@ -174,6 +179,7 @@ class IngestService:
             self._recheck_all_cards()
         elif problem is not None and problem != self._storage_message:
             logger.error("Storage: %s", problem)
+        self._storage_checked = True
         self._storage_ok = problem is None
         self._storage_message = problem or "SSD bereit"
 
@@ -377,6 +383,7 @@ class IngestService:
             if uuid not in views:
                 views[uuid] = _view_absent(job)
         return Snapshot(
+            started=self._storage_checked,
             storage_ok=self._storage_ok,
             storage_message=self._storage_message,
             free_bytes=self._free_bytes() if self._storage_ok else 0,

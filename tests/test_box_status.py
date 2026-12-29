@@ -82,6 +82,10 @@ def test_empty_box_invites_to_insert_cards(box) -> None:
     assert box.title() == ("idle", "Karten einstecken")
 
 
+def test_starting_box_does_not_raise_an_alarm(box) -> None:
+    assert box.title() == ("idle", "Box startet")
+
+
 def test_from_copied_to_finished(box) -> None:
     box.card("ET01")
     assert box.title() == ("green", "Alle Karten dürfen raus")

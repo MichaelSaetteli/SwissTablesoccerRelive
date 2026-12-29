@@ -9,7 +9,9 @@ Kern von `upload_client/` auf und ändert dort nichts.
 | 1 | Karten erkennen, auf die SSD kopieren, prüfen, Zustand sichern | gebaut |
 | 2 | Warteschlange und Upload zur NAS | gebaut |
 | 3 | Statusseite für Touchscreen und Handy, Meldung an Relive | gebaut |
-| 4 | Autostart, WLAN, Updates, Installation | offen |
+| 4 | Autostart, WLAN, Updates, Installation | gebaut |
+
+Einen frischen Pi einrichten: [`UPLOAD_BOX_INSTALLATION.md`](UPLOAD_BOX_INSTALLATION.md).
 
 ## Hardware prüfen
 
@@ -80,6 +82,20 @@ wenn die Box länger als 2 Minuten schweigt. Gespeichert wird nur die letzte
 Meldung, in `box_status.json` neben den Konfigurationen, nicht in der Datenbank.
 Kennt die NAS den Endpunkt noch nicht, lädt die Box trotzdem hoch.
 
+## Betrieb
+
+* `deploy/box/` enthält Installer, Paketliste und die systemd-Dienste: die Box
+  selbst (`sts-upload-box`), den Bildschirm (`-screen`, Cage mit Chromium) und die
+  Updates (`-update`).
+* Die Box bindet ihre SSD selbst ein (`storage_device`), auch wenn sie erst später
+  eingesteckt wird. In `/etc/fstab` steht nichts.
+* **Updates** (`update.py`): neue Version daneben auspacken, prüfen ob sie lädt,
+  umschalten, Antwort mit der neuen Versionsnummer abwarten, sonst zurück. Ein
+  Stromausfall mitten drin wird beim nächsten Lauf zu Ende geprüft. Das braucht
+  die Statusseite auf dem `web_port`.
+* **WLAN** (`wifi.py`): über NetworkManager, nur vom Touchscreen aus. Das Passwort
+  steht nie auf einer Befehlszeile. Ein Fehlversuch lässt das alte Netz stehen.
+
 ## Ablage auf der SSD
 
 ```
@@ -106,5 +122,6 @@ sudo python3 -m upload_box --config upload_box.json
 ## Tests
 
 `pytest tests -k box` läuft ohne Hardware. `tests/test_box_linux.py` braucht
-Linux und root und läuft auf GitHub im Job `upload-box-linux` mit echten FAT-
-und exFAT-Datenträgern.
+Linux und root und läuft auf GitHub im Job `upload-box-linux`: echte FAT-, exFAT-
+und ext4-Datenträger, der Parser von NetworkManager, und Installation, Update und
+Rückfall mit echtem systemd.

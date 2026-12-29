@@ -48,11 +48,11 @@ class CardDevice:
         return "".join(c if c.isalnum() or c in "-_" else "_" for c in raw)
 
 
-def run_command(cmd: Sequence[str]) -> str:
+def run_command(cmd: Sequence[str], timeout: float = _TIMEOUT) -> str:
     try:
         done = subprocess.run(
             list(cmd), check=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=_TIMEOUT,
+            encoding="utf-8", errors="replace", timeout=timeout,
         )
     except subprocess.CalledProcessError as exc:
         raise OSError(
