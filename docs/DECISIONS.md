@@ -22,6 +22,22 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 
 ---
 
+## 2026-12-29 — Upload-Box: Verbindung, Statusmeldung, Kartennamen
+
+**Operator-Entscheide:**
+* **Verbindung zur NAS: Tailscale.** Die Box baut sie selbst auf, kein Router
+  muss eingestellt werden. Zugriff nur auf den Relive-Port. Verworfen: eigenes
+  WireGuard (offener Port zuhause), Cloudflare Tunnel (100 MB pro Anfrage,
+  die Videos haben bis 3 GB).
+* **Statusmeldung: neuer Endpunkt `POST /api/box/status`.** `/api/upload/*`
+  bleibt unveraendert.
+* **Kartennamen: nur `ETnn` und `DTnn`.** `E01`/`D01`, die das
+  Windows-Programm annahm, gelten auf der Box als unbekannt.
+
+**Folge fuer den Betrieb:** Karten mit altem Namen vor dem Turnier umbenennen.
+
+---
+
 ## 2026-05-24 — Test-Material: Panasonic V777, MP4-Modus
 
 **Operator-Input:** Test-Clips stammen von Panasonic V777 im MP4-Modus

@@ -200,8 +200,17 @@ class IngestService:
             )
         reserve = int(self.config.min_free_gb * 1e9)
         needed = job.total_bytes - job.done_bytes
-        if self._free_bytes() < needed + others + reserve:
-            raise StorageError("Zu wenig Platz auf der SSD")
+
+        def enough() -> bool:
+            return self._free_bytes() >= needed + others + reserve
+
+        if not enough():
+            try:
+                self.store.make_room(enough)
+            except OSError as exc:
+                raise StorageError(f"SSD nicht beschreibbar: {exc}") from exc
+        if not enough():
+            raise StorageError("Zu wenig Platz auf der SSD, wartet auf den Upload")
 
     # -- cards -------------------------------------------------------------
 
@@ -348,6 +357,10 @@ class IngestService:
         logger.info("%s: %s (%s)", slot.card.label or "?", phase, message)
 
     # -- read model --------------------------------------------------------
+
+    @property
+    def storage_ok(self) -> bool:
+        return self._storage_ok
 
     def snapshot(self) -> Snapshot:
         with self._lock:

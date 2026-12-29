@@ -169,7 +169,8 @@ Etappe 1 bis 4 sind Voraussetzung für ein Turnier mit Aufnahme. Etappe 5 bis 7 
 ## Offene Entscheide
 
 - [ ] Wann ist das nächste Turnier, das aufgenommen werden soll? Das bestimmt den Termin für Etappe 1 bis 4.
-- [ ] Wie erreicht die Upload-Box die NAS von aussen? Nötig ist eine gesicherte Verbindung, die die Box selbst aufbaut, ohne Einstellungen am Router des Operators.
+- [x] Wie erreicht die Upload-Box die NAS von aussen? Nötig ist eine gesicherte Verbindung, die die Box selbst aufbaut, ohne Einstellungen am Router des Operators. **Entscheid 29.12.2026: Tailscale**, Zugriff nur auf den Relive-Port.
+- [x] Wie meldet die Box ihren Stand an den Server? **Entscheid 29.12.2026: neuer Endpunkt `POST /api/box/status`**, `/api/upload/*` bleibt unverändert.
 - [ ] Wo steht die Box: am Turnier, oder erst zuhause beim Operator?
 - [ ] Bleibt das Windows-Programm als Notlösung verfügbar, bis die Box erprobt ist?
 - [ ] Auf welchem Branch und mit welcher Konfiguration läuft die NAS heute?

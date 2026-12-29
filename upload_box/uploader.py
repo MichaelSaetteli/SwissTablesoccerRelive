@@ -1,0 +1,357 @@
+"""Queue: bring every verified card to the NAS, one after the other.
+
+Runs in its own thread next to the ingest. The queue is not stored anywhere:
+it is simply every job that is verified but not uploaded yet, so nothing can
+get out of step after a restart.
+
+The transfer itself is ``upload_client.UploadEngine``. Around it, this module
+first asks the NAS what it already has. The NAS knows best: after a power cut
+the local record may be one step behind.
+
+One card at a time: a home connection is full with one stream, and this way
+the first tables are finished early instead of all of them late.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
+
+from upload_box.config import BoxConfig, Credentials
+from upload_box.copier import StorageError
+from upload_box.jobs import JOB_VERIFIED, IngestJob, JobStore
+from upload_box.nas_client import NasClient, UploadPaused
+from upload_client.api_client import ApiClient, ApiError, AuthError, ManifestRejected
+from upload_client.manifest import CardManifest, build_manifest
+from upload_client.marker import CardMarker
+from upload_client.state_store import StateStore
+from upload_client.upload_engine import (
+    CLIENT_FAILED,
+    CardProgress,
+    UploadEngine,
+    UploadInterrupted,
+)
+
+logger = logging.getLogger("upload_box.uploader")
+
+UPLOAD_QUEUED = "queued"
+UPLOAD_RUNNING = "uploading"
+UPLOAD_HELD = "held"      # waits for something or somebody, see the message
+UPLOAD_DONE = "done"      # handed over to the pipeline on the NAS
+
+_IDLE_SECONDS = 2.0
+_OFFLINE_SECONDS = 15.0
+_HELD_SECONDS = 60.0
+_REJECTED_SECONDS = 600.0
+
+# Server states in which a card occupies its table.
+_OCCUPYING = ("uploading", "verified", "released")
+
+
+class _Held(Exception):
+    """This card cannot go now; try again after *seconds*."""
+
+    def __init__(self, message: str, seconds: float = _HELD_SECONDS) -> None:
+        super().__init__(message)
+        self.seconds = seconds
+
+
+@dataclass(frozen=True)
+class UploadView:
+    state: str
+    message: str
+    sent_bytes: int
+    total_bytes: int
+
+
+def upload_uuid(job: IngestJob) -> str:
+    """The id the NAS knows this upload by.
+
+    Bound to the content, not only to the card. A bare card or job id could
+    come back with other videos (new SSD, same card) and the NAS would answer
+    "already have that" for recordings it has never seen.
+    """
+    content = json.dumps([
+        job.discipline, job.table,
+        [[f.rel, f.size, f.mtime_ns] for f in job.upload_files],
+    ])
+    return f"{job.id}-{hashlib.sha256(content.encode()).hexdigest()[:12]}"
+
+
+class Uploader:
+    def __init__(
+        self,
+        config: BoxConfig,
+        store: JobStore,
+        *,
+        credentials: Credentials,
+        storage_ok: Callable[[], bool],
+        connect: Optional[Callable[..., ApiClient]] = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._config = config
+        self._store = store
+        self._credentials = credentials
+        self._storage_ok = storage_ok
+        self._connect = connect or NasClient
+        self._clock = clock
+        self._stopping = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+        self._current: Optional[str] = None      # job id
+        self._sent = 0
+        self._held: Dict[str, str] = {}          # job id -> message
+        self._not_before: Dict[str, float] = {}  # job id -> monotonic time
+        self._offline_until = 0.0
+        self.nas_ok: Optional[bool] = None       # None: not tried yet
+        self.nas_message = "Noch keine Verbindung versucht"
+
+    # -- thread ------------------------------------------------------------
+
+    def start(self) -> None:
+        self._thread = threading.Thread(
+            target=self._run, name="uploader", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        if self._thread is not None:
+            self._thread.join(timeout=30)
+
+    def _run(self) -> None:
+        while not self._stopping.is_set():
+            try:
+                worked = self.step()
+            except Exception:  # noqa: BLE001 - the box must never give up
+                logger.exception("Unexpected error, trying again")
+                worked = False
+            if not worked:
+                self._stopping.wait(_IDLE_SECONDS)
+
+    # -- queue -------------------------------------------------------------
+
+    def queue(self) -> List[IngestJob]:
+        """Everything that still has to go, oldest first."""
+        return sorted(
+            (j for j in self._store.all()
+             if j.state == JOB_VERIFIED and j.uploaded_at is None
+             and not j.needs_assignment and j.upload_files),
+            key=lambda j: j.verified_at or 0.0)
+
+    def step(self) -> bool:
+        """Handle the next card that is due. False if there was none."""
+        now = self._clock()
+        if not self._storage_ok() or now < self._offline_until:
+            return False
+        for job in self.queue():
+            if now >= self._not_before.get(job.id, 0.0):
+                self._attempt(job)
+                return True
+        return False
+
+    def _attempt(self, job: IngestJob) -> None:
+        with self._lock:
+            self._current, self._sent = job.id, 0
+        try:
+            self._process(job)
+            self._held.pop(job.id, None)
+            logger.info("%s: handed over to the NAS", job.id)
+        except UploadPaused:
+            pass
+        except _Held as exc:
+            self._hold(job, str(exc), exc.seconds)
+        except StorageError as exc:
+            self._hold(job, str(exc), _HELD_SECONDS)
+        except AuthError as exc:
+            self._offline(f"Anmeldung an der NAS abgelehnt: {exc}")
+        except ApiError as exc:
+            if exc.status_code is not None and 400 <= exc.status_code < 500 \
+                    and exc.status_code != 401:
+                self._hold(job, f"Von der NAS abgelehnt: {exc}", _REJECTED_SECONDS)
+            else:
+                self._offline(f"NAS meldet einen Fehler: {exc}")
+        except OSError as exc:
+            logger.info("NAS unreachable: %s", exc)
+            self._offline("NAS nicht erreichbar")
+        finally:
+            with self._lock:
+                self._current = None
+
+    def _hold(self, job: IngestJob, message: str, seconds: float) -> None:
+        if self._held.get(job.id) != message:
+            logger.warning("%s held: %s", job.id, message)
+        self._held[job.id] = message
+        self._not_before[job.id] = self._clock() + seconds
+
+    def _offline(self, message: str) -> None:
+        if message != self.nas_message:
+            logger.warning(message)
+        self.nas_ok, self.nas_message = False, message
+        self._offline_until = self._clock() + _OFFLINE_SECONDS
+
+    # -- one card ----------------------------------------------------------
+
+    def _process(self, job: IngestJob) -> None:
+        """Bring *job* from wherever it is to "released" on the NAS."""
+        api = self._connect(
+            self._config.server_url,
+            on_bytes=self._count, should_stop=self._stopping.is_set)
+        api.login(self._credentials.username, self._credentials.password)
+        self.nas_ok, self.nas_message = True, "Verbunden"
+
+        records = StateStore(self._config.storage_root / "uploads.json")
+        engine = UploadEngine(api, records)
+        uuid = upload_uuid(job)
+        rows = api.status(discipline=job.discipline)
+        row = self._find_row(rows, uuid, engine.load(uuid))
+        if row is None:
+            records.remove(uuid)  # the NAS does not know it (any more)
+            tournament = self._tournament(api, job)
+            self._check_table_is_free(job, uuid, rows, tournament["id"])
+        else:
+            tournament = {"id": row["tournament_id"], "name": ""}
+        state = row["state"] if row else None
+
+        if state == "cancelled":
+            raise _Held("Auf der NAS abgebrochen", _REJECTED_SECONDS)
+        if state == "failed":
+            row = self._recheck(api, row)
+            state = row["state"] if row else state
+        if state not in ("verified", "released"):
+            row = self._send(engine, records, job, uuid, tournament, state)
+        if row["state"] != "released":
+            self._release(api, row)
+        self._store.mark_uploaded(job)
+        records.remove(uuid)
+
+    @staticmethod
+    def _find_row(
+        rows: List[dict], uuid: str, progress: Optional[CardProgress],
+    ) -> Optional[dict]:
+        server_id = progress.server_card_id if progress else None
+        for row in rows:
+            if row["card_uuid"] == uuid or row["id"] == server_id:
+                return row
+        return None
+
+    @staticmethod
+    def _tournament(api: ApiClient, job: IngestJob) -> Dict[str, Any]:
+        active = api.active_tournament().get("disciplines", {})
+        tournament = active.get(job.discipline)
+        if not tournament:
+            raise _Held(f"Kein aktives {job.discipline}-Turnier in Relive")
+        return tournament
+
+    @staticmethod
+    def _check_table_is_free(
+        job: IngestJob, uuid: str, rows: List[dict], tournament_id: int,
+    ) -> None:
+        """A second card for a table would overwrite the first one's video."""
+        for row in rows:
+            if (row["tournament_id"] == tournament_id
+                    and row["table_name"] == job.table
+                    and row["card_uuid"] != uuid
+                    and row["state"] in _OCCUPYING):
+                raise _Held(
+                    f"Für {job.discipline}, Tisch {int(job.table[2:])} ist "
+                    f"schon eine andere Karte auf der NAS")
+
+    def _manifest(self, job: IngestJob) -> CardManifest:
+        """What to send: the job's files without old recordings."""
+        folders = {
+            f.rel.split("/")[1] for f in job.upload_files
+            if f.rel.upper().startswith("DCIM/")
+        }
+        only = folders if any(f.old for f in job.files) else None
+        manifest = build_manifest(
+            self._store.files_dir(job), selected_subdirs=only)
+        wanted = job.upload_files
+        if (manifest.total_files != len(wanted)
+                or manifest.total_bytes != sum(f.size for f in wanted)):
+            raise StorageError("Videos auf der SSD sind nicht vollständig")
+        return manifest
+
+    def _send(
+        self, engine: UploadEngine, records: StateStore, job: IngestJob,
+        uuid: str, tournament: Dict[str, Any], server_state: Optional[str],
+    ) -> dict:
+        manifest = self._manifest(job)
+        marker = CardMarker(
+            card_uuid=uuid, tournament_id=int(tournament["id"]),
+            tournament_name=str(tournament.get("name", "")),
+            discipline=job.discipline or "", table=job.table or "")
+        progress = engine.load(uuid)
+        if progress is not None:
+            if server_state == "failed":
+                # Checked again and still wrong: the engine sends everything.
+                progress.state = CLIENT_FAILED
+                records.put(uuid, progress.to_dict())
+            else:
+                done = set(progress.sent)
+                self._count(sum(
+                    f.size for f in manifest.files if f.relative_name in done))
+        try:
+            progress = engine.upload(marker, manifest)
+        except UploadInterrupted as exc:
+            if isinstance(exc.cause, (FileNotFoundError, PermissionError)):
+                raise StorageError(f"SSD nicht lesbar: {exc.cause}") from exc
+            raise exc.cause
+        if progress.state == CLIENT_FAILED:
+            raise _Held(
+                f"Prüfung auf der NAS fehlgeschlagen: {progress.error}",
+                _REJECTED_SECONDS)
+        return {"id": progress.server_card_id, "state": progress.state}
+
+    @staticmethod
+    def _recheck(api: ApiClient, row: dict) -> Optional[dict]:
+        """Let the NAS count again before sending 25 GB a second time.
+
+        A card also ends up "failed" when only its hand-over was refused; its
+        files are all there then. ``None`` means they really are not.
+        """
+        api.reopen(row["id"])
+        try:
+            return api.finish_upload(row["id"])
+        except ManifestRejected:
+            return None
+
+    def _release(self, api: ApiClient, row: dict) -> None:
+        # Not engine.release(): it reports success even if the NAS refused.
+        (result,) = api.release([row["id"]])
+        if result["state"] == "released":
+            return
+        self._recheck(api, result)
+        raise _Held(
+            "Die NAS verarbeitet diesen Tisch noch: "
+            f"{result.get('error_message') or 'Übergabe abgelehnt'}")
+
+    def _count(self, sent: int) -> None:
+        self._sent += sent
+
+    # -- read model --------------------------------------------------------
+
+    def view(self, job: IngestJob) -> Optional[UploadView]:
+        """Upload state of one job, ``None`` if it is not up for upload."""
+        if job.state != JOB_VERIFIED:
+            return None
+        total = sum(f.size for f in job.upload_files)
+        if job.uploaded_at is not None:
+            return UploadView(UPLOAD_DONE, "Auf der NAS", total, total)
+        if job.needs_assignment:
+            return UploadView(
+                UPLOAD_HELD, "Kartenname unbekannt, Zuordnung fehlt", 0, total)
+        if not job.upload_files:
+            return UploadView(UPLOAD_HELD, "Nur alte Aufnahmen", 0, total)
+        with self._lock:
+            if self._current == job.id:
+                return UploadView(
+                    UPLOAD_RUNNING, "Wird hochgeladen",
+                    min(self._sent, total), total)
+        if job.id in self._held:
+            return UploadView(UPLOAD_HELD, self._held[job.id], 0, total)
+        return UploadView(UPLOAD_QUEUED, "Wartet auf Upload", 0, total)
