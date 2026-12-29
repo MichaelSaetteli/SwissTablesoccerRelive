@@ -54,13 +54,17 @@ class Card:
 
     view: CardView
     upload: Optional[UploadView]
+    # Without the SSD the card may be the only copy left: nothing is safe.
+    storage_ok: bool = True
 
     @property
     def color(self) -> str:
         """Only answers "may I pull this card?"."""
         if self.view.phase in (PHASE_ERROR, PHASE_INTERRUPTED):
             return RED
-        return GREEN if self.view.safe_to_remove else YELLOW
+        if self.view.safe_to_remove and self.storage_ok:
+            return GREEN
+        return YELLOW
 
     @property
     def name(self) -> str:
@@ -74,6 +78,8 @@ class Card:
             return "fehlt"
         if view.phase == PHASE_ERROR:
             return "neu einstecken"
+        if not self.storage_ok:
+            return "stecken lassen"
         if view.phase == PHASE_EMPTY:
             return "leer, darf raus"
         if view.safe_to_remove:
@@ -87,7 +93,8 @@ class Card:
         return {
             "name": self.name, "discipline": view.discipline,
             "table": view.table, "present": view.present,
-            "color": self.color, "short": self.short, "message": view.message,
+            "color": self.color, "short": self.short,
+            "message": view.message if self.storage_ok else "SSD fehlt",
             "files": view.total_files, "old_files": view.old_files,
             "bytes": view.total_bytes,
             "upload": self.upload.state if self.upload else None,
@@ -270,7 +277,8 @@ class StatusBoard:
         for job in jobs:
             by_card.setdefault(job.card_uuid, []).append(job)
         return [
-            Card(view, self._upload_of(by_card.get(view.card_uuid, [])))
+            Card(view, self._upload_of(by_card.get(view.card_uuid, [])),
+                 snapshot.storage_ok)
             for view in snapshot.cards
             if view.present or view.card_uuid in in_round
         ]
