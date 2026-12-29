@@ -58,6 +58,21 @@ def app_with_config(tmp_path):
     return app, configs
 
 
+@pytest.fixture(autouse=True)
+def _wait_for_background_runs():
+    """Let restart threads finish before the next test starts.
+
+    The restart endpoints run in a daemon thread that still holds the
+    process-wide per-discipline lock after the output file has appeared.
+    Without this the next test can hit "already running".
+    """
+    yield
+    from watcher.pipeline_runner import _run_locks
+    for lock in list(_run_locks.values()):
+        assert lock.acquire(timeout=10), "background pipeline run never ended"
+        lock.release()
+
+
 @pytest.fixture
 def client(app_with_config):
     app, _ = app_with_config

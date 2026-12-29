@@ -1,15 +1,62 @@
 # Session-Handoff — SwissTablesoccerRelive
 
-**Letzter Update:** 2026-06-03
-**Letzte Session:** Einlese-Modell (Label→Tisch) + **GUI-Umbau** auf Branch
-`feat/ingest-label-discipline` (5+1 Commits ahead). Davor: Slice 2 von
-Issue #15 komplett auf `claude/serene-fermi-pOUQb`.
+**Letztes Update:** 2026-12-29 (Etappe 1: alles zusammengeführt)
+**Davor:** 2026-06-03 (Einlese-Modell, GUI-Umbau, erster echter Upload)
 
 Dieses Dokument ist der **eine Anlaufpunkt** fuer eine neue Claude-Session
 oder einen neuen Mitleser. Wer hier alles liest, hat den Kontext den die
 laufende Arbeit braucht — die volle Chat-Historie ist nicht noetig.
 
-## 0. JETZT GERADE (2026-06-03) — Stand + naechste Schritte
+## 00. JETZT GERADE (2026-12-29) — Etappe 1 aus dem Konzept
+
+Massgebend ist das Konzept: [`KONZEPT.md`](KONZEPT.md). Alles ab §0 ist der
+Stand vom Juni 2026 und bleibt als Historie stehen. Wo es diesem Abschnitt
+widerspricht, gilt dieser Abschnitt.
+
+### ⛔ Das Windows-Programm wird durch die Upload-Box abgelöst
+
+Beschluss von Michael, Dezember 2026. Für die Operatoren kommt eine Box auf
+Basis eines Raspberry Pi 5 (Abschnitt «Upload-Box für die Operatoren» im
+Konzept). Das heisst:
+
+* **`upload_client/ui/` und die `.exe` werden nicht weiterentwickelt.** Ob das Programm als Notlösung
+  bleibt, bis die Box erprobt ist, ist noch offen.
+* **Der Kern geht in die Box über:** Kartenerkennung, Wiederaufnahme und Upload
+  (`upload_client/` ohne `ui/`). Nicht löschen.
+* **Die Schnittstelle `/api/upload/*` bleibt unverändert.**
+* **§6a gilt für die Box nur noch teilweise.** Ersetzt sind: der Stack (PySide6,
+  Windows), die Klicks des Operators und die Wahl der Disziplin von Hand. Bei der
+  Box gilt der Kartenname: `ET01` = Einzel Tisch 1, `DT01` = Doppel Tisch 1. Eine
+  falsche Zuordnung korrigiert Michael in der Weboberfläche; diese Funktion gibt
+  es noch nicht (Etappe 6).
+* **INV-5 bleibt:** Der Ordner heisst in beiden Disziplinen `ETxx`. Aus der Karte
+  `DT01` wird `eingang_doppel/ET01`.
+
+### Was in Etappe 1 passiert ist
+
+* Arbeitsbranch `chore/etappe1-zusammenfuehren` ab `feat/ingest-label-discipline`.
+* Hineingeführt: `fix/archive-originals-from-work` (Archiv nimmt die Originale
+  mit) und `hardening/invariants-and-config-validation` (HDD-Pfade werden
+  abgelehnt, `INVARIANTS.md`).
+* Die drei eigenen Commits auf `claude/wizardly-goodall-df2er` sind enthalten.
+  Einziger Unterschied ist der Wortlaut eines Kommentars in `web/app.py`.
+* Doku nachgeführt. Keine neue Funktion, die NAS wurde nicht angefasst.
+
+### Vor dem Umstellen der NAS auf `main` (Etappe 4)
+
+1. **Zuerst beide Configs prüfen.** Zeigt `config_doppel.json` noch auf
+   `/volume2/...`, startet der Container mit dem neuen Stand **gar nicht**, auch
+   Einzel und die Weboberfläche nicht. Das ist gewollt (INV-1).
+2. **Zuerst archivieren, dann auslagern.** Sonst findet das Archiv die Originale
+   nicht mehr, und sie werden nach 7 Tagen gelöscht. Auf der NAS nachsehen, ob
+   `tiering.staging_root` gesetzt und `tiering.auto_enabled` an ist. Details:
+   [`ARCHITECTURE.md`](ARCHITECTURE.md) §8.
+3. Bis dahin gilt Punkt 6 in §7 weiter: Die NAS braucht einen Branch mit
+   `/api/upload/*`. `main` hat das erst nach dem Merge.
+
+---
+
+## 0. Stand 2026-06-03 (Historie)
 
 ### ✅✅ UPLOAD LAEUFT! (2026-06-03, real auf Windows verifiziert)
 
@@ -222,7 +269,7 @@ Heute wurde die **GUI komplett ueberarbeitet** (Branch
 * **Hardening (INVARIANTS + config-Validierung):** auf separater Branch,
   PR steht aus.
 
-## 2. Aktive Branches und ihre Rolle
+## 2. Aktive Branches und ihre Rolle (Historie, Stand Juni 2026)
 
 | Branch | Status | Was drauf |
 |---|---|---|
@@ -235,7 +282,9 @@ Heute wurde die **GUI komplett ueberarbeitet** (Branch
 **Pro neuer Slice eine eigene Branch.** Niemals direkt auf `main` oder
 `claude/wizardly-goodall-df2er` committen ohne PR-Review.
 
-## 3. Offene PRs und Issues
+## 3. Offene PRs und Issues (Historie, Stand Juni 2026)
+
+> PR #16, #17 und #18 sind gemergt. PR #13 (Archiv-Fix) ist in Etappe 1 enthalten.
 
 | Nummer | Titel | Status |
 |---|---|---|
@@ -266,7 +315,7 @@ echten Server round-trip-getestet werden kann. Geliefert (414 Tests gruen,
 
 | Bug | Wo | Schweregrad |
 |---|---|---|
-| **ffmpeg silent failure**: `-c copy` setzt `returncode=0` bei korrupten Inputs trotz Daten-Abbruch | `pipeline/merge_ffmpeg.py` | hoch — Pipeline meldet "Erfolg" mit kaputtem Output. Fix: zusaetzliche Output-Dauer-Verifikation gegen Soll-Dauer |
+| ✅ behoben (PR #18): **ffmpeg silent failure**: `-c copy` setzt `returncode=0` bei korrupten Inputs trotz Daten-Abbruch | `pipeline/merge_ffmpeg.py` | hoch — Pipeline meldet "Erfolg" mit kaputtem Output. Fix: zusaetzliche Output-Dauer-Verifikation gegen Soll-Dauer |
 | **Doppel-Config zeigt noch auf HDD** | `/volume1/SDD/video-pipeline-config/config_doppel.json` | mittel — Pipeline laeuft, aber Watcher beobachtet HDD statt SSD. Wird vom Hardening-PR abgefangen (Loader-Reject) |
 | **Secret-Rotation deferred** | `.env` auf NAS hat noch alte hartkodierte Werte | niedrig auf LAN, aber technische Schuld |
 | **Luecke A** (DCIM-Auto-Extraktion) | Pipeline-seitig | obsolet wenn Client-Tool (Issue #15) fertig ist |
@@ -353,6 +402,9 @@ geplanten Bloecke sind erledigt (Detail-Mapping zu Dateien siehe §3):
   zurueckgestellt, siehe §6a.
 
 ## 6a. Slice 2 — Settled Requirements (nicht mehr diskutieren)
+
+> **Dezember 2026:** Gilt für das Windows-Programm. Für die Upload-Box ersetzt §00
+> einen Teil dieser Punkte.
 
 Diese Punkte sind mit dem Operator durchgesprochen und entschieden. Eine
 neue Session, die anfaengt sie zu hinterfragen, verbrennt Operator-Zeit.
@@ -546,7 +598,10 @@ testen will:
 * Container und Web-UI laufen auf `http://192.168.1.159:8080/`
 * WEB_USERNAME=admin; WEB_PASSWORD in `.env` (Secret-Rotation deferred)
 
-## 9. Wie eine neue Claude-Session anfangen sollte
+## 9. Wie eine neue Claude-Session anfangen sollte (Historie)
+
+> Der Prompt unten galt für Slice 2 und ist erledigt. Heute: §00, `KONZEPT.md` und
+> `INVARIANTS.md` lesen, dann die nächste Etappe.
 
 Empfohlener Prompt fuer den ersten Turn der neuen Session:
 

@@ -9,7 +9,8 @@ on:
 jobs:
   test:
     name: pytest (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which has no Python 3.9 build.
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
@@ -40,7 +41,10 @@ jobs:
           pip install pytest-cov
 
       - name: Run pytest
+        # pipefail: without it the exit code of `tee` wins and failing tests
+        # show up as a green check.
         run: |
+          set -o pipefail
           mkdir -p pytest-results
           pytest tests/ -v --tb=short \
             --cov=pipeline --cov=watcher --cov=web --cov=youtube \
