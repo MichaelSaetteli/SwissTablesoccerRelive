@@ -7,6 +7,7 @@ requests, the login and every state change are the real thing.
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import time
 import tracemalloc
@@ -40,6 +41,7 @@ from upload_box.config import (
 )
 from upload_box.nas_client import MultipartFile, NasClient, UploadPaused
 from upload_box.uploader import Uploader, upload_uuid
+from upload_client.api_client import ApiError
 
 DAY = 86400
 
@@ -389,6 +391,65 @@ def test_ingest_and_upload_run_side_by_side(box, nas) -> None:
     wait_until(lambda: not box.uploader.queue(), timeout=30)
     assert {c.state for c in nas.cards()} == {"released"}
     assert len(nas.cards()) == 6
+
+
+def test_unreadable_video_blames_the_ssd_and_lets_others_pass(box, nas) -> None:
+    class BadSsd(NasClient):
+        def upload_chunk(self, card_id, *, relative_name, fileobj, filename=None):
+            if box.uploader._current.startswith("ET01"):
+                class Broken:
+                    fileno = fileobj.fileno
+
+                    def read(self, _size):
+                        raise OSError(5, "Input/output error")
+                fileobj = Broken()
+            return super().upload_chunk(
+                card_id, relative_name=relative_name, fileobj=fileobj,
+                filename=filename)
+
+    box.client_class = BadSsd
+    box.card("a", "ET01", slot="sda1")
+    box.card("b", "ET02", slot="sdb1")
+    box.uploader.step()
+    assert "SSD nicht lesbar" in box.view("ET01").message
+    box.uploader.step()
+    assert box.view("ET02").state == "done"
+
+
+@pytest.mark.parametrize("error", [
+    ApiError("kaputt", status_code=500), ValueError("überraschend")])
+def test_one_failing_card_does_not_block_the_queue(box, nas, error) -> None:
+    class Failing(NasClient):
+        def start_upload(self, **kw):
+            if kw["table_name"] == "ET01":
+                raise error
+            return super().start_upload(**kw)
+
+    box.client_class = Failing
+    box.card("a", "ET01", slot="sda1")
+    box.card("b", "ET02", slot="sdb1")
+    for _ in range(5):
+        box.uploader.step()
+        box.clock.now += 16
+    assert box.view("ET02").state == "done"
+    assert box.view("ET01").state != "done"
+
+
+def test_reused_row_number_is_not_mistaken_for_this_card(box, nas) -> None:
+    """The NAS got an older database back; our row number is another card's."""
+    box.client_class, _ = breaking_client(2, ConnectionError("gone"))
+    box.card("a", "ET01")
+    box.uploader.step()
+    (row,) = nas.cards()
+    with nas.conn() as conn:
+        conn.execute(
+            "UPDATE upload_cards SET card_uuid = 'other', table_name = 'ET09', "
+            "state = 'released' WHERE id = ?", (row.id,))
+    shutil.rmtree(nas.tmp / "staging_einzel")
+    box.clock.now += 20
+    box.uploader.step()
+    assert box.view("ET01").state == "done"
+    assert len(nas.files("Einzel", "ET01")) == 2
 
 
 def test_big_file_is_streamed_not_loaded(tmp_path) -> None:

@@ -48,6 +48,9 @@ _IDLE_SECONDS = 2.0
 _OFFLINE_SECONDS = 15.0
 _HELD_SECONDS = 60.0
 _REJECTED_SECONDS = 600.0
+# After this many failures in a row a card lets the others go first. It may
+# be the card and not the NAS.
+_PATIENCE = 3
 
 # Server states in which a card occupies its table.
 _OCCUPYING = ("uploading", "verified", "released")
@@ -107,6 +110,7 @@ class Uploader:
         self._sent = 0
         self._held: Dict[str, str] = {}          # job id -> message
         self._not_before: Dict[str, float] = {}  # job id -> monotonic time
+        self._failures: Dict[str, int] = {}      # job id -> in a row
         self._offline_until = 0.0
         self.nas_ok: Optional[bool] = None       # None: not tried yet
         self.nas_message = "Noch keine Verbindung versucht"
@@ -160,6 +164,7 @@ class Uploader:
         try:
             self._process(job)
             self._held.pop(job.id, None)
+            self._failures.pop(job.id, None)
             logger.info("%s: handed over to the NAS", job.id)
         except UploadPaused:
             pass
@@ -168,16 +173,21 @@ class Uploader:
         except StorageError as exc:
             self._hold(job, str(exc), _HELD_SECONDS)
         except AuthError as exc:
-            self._offline(f"Anmeldung an der NAS abgelehnt: {exc}")
+            self._offline(job, f"Anmeldung an der NAS abgelehnt: {exc}")
         except ApiError as exc:
             if exc.status_code is not None and 400 <= exc.status_code < 500 \
                     and exc.status_code != 401:
                 self._hold(job, f"Von der NAS abgelehnt: {exc}", _REJECTED_SECONDS)
             else:
-                self._offline(f"NAS meldet einen Fehler: {exc}")
+                self._offline(job, f"NAS meldet einen Fehler: {exc}")
         except OSError as exc:
             logger.info("NAS unreachable: %s", exc)
-            self._offline("NAS nicht erreichbar")
+            self._offline(job, "NAS nicht erreichbar")
+        except Exception as exc:  # noqa: BLE001 - must not stop the others
+            logger.exception("%s: unexpected error", job.id)
+            self._hold(
+                job, f"Unerwarteter Fehler: {type(exc).__name__}",
+                _REJECTED_SECONDS)
         finally:
             with self._lock:
                 self._current = None
@@ -188,7 +198,11 @@ class Uploader:
         self._held[job.id] = message
         self._not_before[job.id] = self._clock() + seconds
 
-    def _offline(self, message: str) -> None:
+    def _offline(self, job: IngestJob, message: str) -> None:
+        failures = self._failures.get(job.id, 0) + 1
+        self._failures[job.id] = failures
+        if failures >= _PATIENCE:
+            self._not_before[job.id] = self._clock() + _HELD_SECONDS
         if message != self.nas_message:
             logger.warning(message)
         self.nas_ok, self.nas_message = False, message
@@ -233,9 +247,12 @@ class Uploader:
     def _find_row(
         rows: List[dict], uuid: str, progress: Optional[CardProgress],
     ) -> Optional[dict]:
-        server_id = progress.server_card_id if progress else None
+        # The engine may have registered the card under a uuid of its own. The
+        # row number alone proves nothing: after a restored database it can
+        # belong to another card.
+        known = {uuid, progress.server_card_uuid if progress else uuid}
         for row in rows:
-            if row["card_uuid"] == uuid or row["id"] == server_id:
+            if row["card_uuid"] in known:
                 return row
         return None
 
@@ -268,8 +285,11 @@ class Uploader:
             if f.rel.upper().startswith("DCIM/")
         }
         only = folders if any(f.old for f in job.files) else None
-        manifest = build_manifest(
-            self._store.files_dir(job), selected_subdirs=only)
+        try:
+            manifest = build_manifest(
+                self._store.files_dir(job), selected_subdirs=only)
+        except OSError as exc:
+            raise StorageError(f"SSD nicht lesbar: {exc}") from exc
         wanted = job.upload_files
         if (manifest.total_files != len(wanted)
                 or manifest.total_bytes != sum(f.size for f in wanted)):
