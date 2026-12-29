@@ -116,3 +116,48 @@ def test_organize_root_handles_mixed_folders(tmp_path: Path) -> None:
 def test_organize_root_missing(tmp_path: Path) -> None:
     with pytest.raises(NotADirectoryError):
         organize_root(tmp_path / "missing")
+
+
+# ---- split by length (YouTube: 12 h per video) ----------------------------
+
+HOUR = 3600.0
+
+
+def _split_hours(tmp_path: Path, clips: list) -> list:
+    folder = _make_folder_with_mp4s(tmp_path, "ET03", len(clips))
+    lengths = dict(zip([f.name for f in list_mp4_files(folder)], clips))
+    parts = split_folder(folder, max_files=24, max_seconds=12 * HOUR,
+                         prober=lambda f: lengths[f.name])
+    return [(p.name, sum(lengths[f.name] for f in list_mp4_files(p)) / HOUR)
+            for p in parts]
+
+
+def test_28_hours_become_12_12_and_4(tmp_path: Path) -> None:
+    assert _split_hours(tmp_path, [HOUR / 2] * 56) == [
+        ("ET03_1", 12), ("ET03_2", 12), ("ET03_3", 4)]
+
+
+def test_exactly_12_hours_stay_one_video(tmp_path: Path) -> None:
+    # Lengths of a real card from the NAS.
+    clips = [1800.96] * 22 + [1789.44] * 2
+    assert [name for name, _ in _split_hours(tmp_path, clips)] == ["ET03"]
+
+
+def test_long_clips_are_split_below_24_files(tmp_path: Path) -> None:
+    assert _split_hours(tmp_path, [HOUR] * 20) == [("ET03_1", 12), ("ET03_2", 8)]
+
+
+def test_short_clips_are_not_split_at_24_files(tmp_path: Path) -> None:
+    assert _split_hours(tmp_path, [HOUR / 6] * 60) == [("ET03", 10)]
+
+
+def test_a_part_never_exceeds_the_limit_and_keeps_the_order(tmp_path: Path) -> None:
+    parts = _split_hours(tmp_path, [0.7 * HOUR] * 40)
+    assert [round(h, 1) for _, h in parts] == [11.9, 11.9, 4.2]
+
+
+def test_unknown_length_falls_back_to_the_file_count(tmp_path: Path) -> None:
+    folder = _make_folder_with_mp4s(tmp_path, "ET03", 27)
+    parts = split_folder(folder, max_files=24, max_seconds=12 * HOUR,
+                         prober=lambda f: None)
+    assert [len(list_mp4_files(p)) for p in parts] == [24, 3]

@@ -36,8 +36,8 @@ that does not match the code, the **code is wrong** — open an issue.
 |    1. detect_folders(eingang)                                      |
 |    2. check_disk_space(folders, output)   <- abort vor Move        |
 |    3. _step_move(folders -> work)         <- atomarer os.rename    |
-|    4. organize_folders.organize_root(work, max=24)                 |
-|    5. rename_mp4.rename_root(work)                                 |
+|    4. organize_folders.split_folder (max. 12 h, nur neue Karten)   |
+|    5. rename_mp4.rename_folder                                     |
 |    6. merge_ffmpeg.merge_all(folders, config)                      |
 |       - ThreadPoolExecutor(max_workers)                            |
 |       - ffmpeg -f concat -c copy ".name.partial.mp4" -> rename     |
@@ -183,7 +183,7 @@ Jeder Run für eine Disziplin durchläuft fünf Phasen. Die State-Machine ist in
 | `idle` | Watcher aktiv, kein Run läuft | — | — |
 | `detecting` | Quiescence-Trigger ausgelöst, Folder-Scan | `eingang/ETxx/` | Liste der erkannten Ordner |
 | `moving` | `move_path` von eingang → work | `eingang/ETxx/` | `work/ETxx/` |
-| `organizing` | Ordner mit >24 MP4s aufsplitten | `work/ETxx/` mit n>24 Files | `work/ETxx_1/`, `ETxx_2/` à 24 Files |
+| `organizing` | Karten über 12 h aufteilen: volle 12 h, der Rest kürzer | `work/ETxx/` mit z. B. 28 h | `work/ETxx_1/`, `ETxx_2/` à 12 h, `ETxx_3/` mit 4 h |
 | `renaming` | MP4s in `video_001.mp4`, `video_002.mp4`, … umbenennen | `work/ETxx/*.mp4` | `work/ETxx/video_NNN.mp4` |
 | `merging` | FFmpeg concat (`-f concat -c copy`), parallel, danach Dauer-Prüfung | `work/ETxx/video_*.mp4` | `output/<schema>.mp4` |
 | `done` | Erfolgreich, alle Files in output/ | — | — |
@@ -195,11 +195,11 @@ Jeder Run für eine Disziplin durchläuft fünf Phasen. Die State-Machine ist in
 
 ```
 {jahr} {sts_nummer} {tischnummer} {turniername} {disziplin} [{part}].mp4
-2026   STS2          T01           Seetal        Doppel       Part 1
+2026   STS2          T01           Seetal        Doppel       (Part 1)
 ```
 
 - `{tischnummer}` wird aus dem Ordnernamen extrahiert: `ET01` → `T01`
-- Bei Splits (>24 MP4s) überschreibt das automatische `Part 1`, `Part 2`, … das konfigurierte `part`-Feld
+- Bei Splits (über 12 h) überschreibt das automatische `(Part 1)`, `(Part 2)`, … das konfigurierte `part`-Feld
 - Leere Konstanten werden gefiltert (kein doppeltes Whitespace)
 
 **Atomare Output-Writes**: FFmpeg schreibt nach `.<stem>.partial.mp4`. Erst wenn `returncode==0` ist und die Dauer stimmt, wird per `os.replace` umbenannt. Crash mitten im Merge → kein korrupter `final-name.mp4` in `output/`.

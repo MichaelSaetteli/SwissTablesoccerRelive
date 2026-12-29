@@ -43,7 +43,7 @@ class FilenameConstants:
     Schema agreed with the operator:
 
         {jahr} {sts_nummer} {tischnummer} {turniername} {disziplin} [{part}]
-        2026   STS2          T01           Seetal        Doppel       Part 1
+        2026   STS2          T01           Seetal        Doppel       (Part 1)
 
     ``tischnummer`` is *not* in this dataclass - it is the variable part
     extracted from the folder name (see ``parse_folder_name``).
@@ -95,7 +95,13 @@ class PipelineConfig:
 
     @property
     def max_files_per_folder(self) -> int:
+        """Only used when the length of a clip cannot be read."""
         return int(self.ffmpeg.get("max_files_per_folder", 24))
+
+    @property
+    def max_video_seconds(self) -> float:
+        """Longest merged video; YouTube accepts up to 12 hours."""
+        return float(self.ffmpeg.get("max_video_hours", 12)) * 3600
 
     # ---- M3 / Block A: SSD->HDD tiering ----
     @property
@@ -263,8 +269,8 @@ def parse_folder_name(folder_name: str) -> tuple[str, str | None]:
 
     The leading ``E`` is stripped so ``ETxx`` becomes ``Txx``. Any
     ``_<n>`` suffix (the split index) is returned separately so the
-    filename builder can apply Option B: auto-emit ``Part 1``,
-    ``Part 2`` for split folders, overriding the user's ``part`` field.
+    filename builder can apply Option B: auto-emit ``(Part 1)``,
+    ``(Part 2)`` for split folders, overriding the user's ``part`` field.
     """
     name = folder_name.strip()
     if not name.startswith("ET"):
@@ -299,13 +305,13 @@ def build_output_filename(
 
     Split folders (Option B): when the folder name carries a ``_<n>``
     suffix from organize_folders.py, the ``part`` field is auto-set to
-    ``"Part <n>"`` and the user's configured ``part`` is overridden.
+    ``"(Part <n>)"`` and the user's configured ``part`` is overridden.
     Otherwise the configured ``part`` (possibly empty) is used as-is.
     Empty fields are filtered out so we never emit double spaces.
     """
     tischnummer, split_index = parse_folder_name(folder_name)
     if split_index is not None:
-        effective_part = f"Part {split_index}"
+        effective_part = f"(Part {split_index})"
     else:
         effective_part = constants.part
 

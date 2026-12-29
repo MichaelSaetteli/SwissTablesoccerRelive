@@ -46,8 +46,9 @@ def test_roundtrip_doppel(tmp_path: Path, doppel_config_path: Path) -> None:
 def test_roundtrip_doppel_split_folder(
     tmp_path: Path, doppel_config_path: Path,
 ) -> None:
-    """A folder with >24 mp4s gets split and produces multiple Part-N outputs."""
+    """A folder over the length limit gets split into (Part N) outputs."""
     cfg = load_config(doppel_config_path)
+    cfg.ffmpeg["max_video_hours"] = 24.5 * 3 / 3600  # 24 clips of 3 s
 
     # 26 clips -> organize_folders splits into ET01_1 (24 files) + ET01_2 (2 files)
     seed_camera_folder(cfg.paths.eingang, "ET01", n_files=26)
@@ -59,6 +60,8 @@ def test_roundtrip_doppel_split_folder(
     output_dir = cfg.paths.output
     files = sorted(p.name for p in output_dir.iterdir() if p.suffix == ".mp4")
     assert files == [
-        "2026 STS2 T01 E2eTest Doppel Part 1.mp4",
-        "2026 STS2 T01 E2eTest Doppel Part 2.mp4",
+        "2026 STS2 T01 E2eTest Doppel (Part 1).mp4",
+        "2026 STS2 T01 E2eTest Doppel (Part 2).mp4",
     ], files
+    lengths = [ffprobe_duration(output_dir / name) for name in files]
+    assert 70 <= lengths[0] <= 73.5 and 5 <= lengths[1] <= 7.5, lengths

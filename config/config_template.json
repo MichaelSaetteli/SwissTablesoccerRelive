@@ -10,7 +10,7 @@
     "logs": "/volume3/HDD11TB/pipeline_logs"
   },
   "filename_constants": {
-    "_comment": "Schema: {jahr} {sts_nummer} {tischnummer} {turniername} {disziplin} [{part}].mp4. tischnummer wird aus dem Ordnernamen abgeleitet (ET01 -> T01). Bei Splits (>24 MP4s) wird part automatisch durch 'Part 1', 'Part 2' ... ersetzt.",
+    "_comment": "Schema: {jahr} {sts_nummer} {tischnummer} {turniername} {disziplin} [{part}].mp4. tischnummer wird aus dem Ordnernamen abgeleitet (ET01 -> T01). Ab 12 Stunden wird aufgeteilt und part automatisch durch '(Part 1)', '(Part 2)' ... ersetzt.",
     "jahr": "2026",
     "sts_nummer": "STS2",
     "turniername": "Seetal",
@@ -26,7 +26,7 @@
     "tournament_name": "",
     "date": "",
     "location": "",
-    "title_template": "{turniername} {disziplin} {kamera} Part {nummer}",
+    "title_template": "{turniername} {disziplin} {kamera}",
     "description_template": "Aufnahme vom {datum} in {ort}. Disziplin: {disziplin}. Kamera: {kamera}.",
     "playlist_id": "",
     "playlist_create_new": true,

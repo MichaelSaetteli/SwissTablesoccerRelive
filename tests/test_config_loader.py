@@ -184,15 +184,15 @@ def test_build_output_filename_with_user_part() -> None:
 
 
 def test_build_output_filename_split_overrides_user_part_option_b() -> None:
-    """Option B: split index becomes 'Part N' and overrides any user part."""
+    """Option B: split index becomes '(Part N)' and overrides any user part."""
     consts = _consts(part="Part 99")  # user value should be ignored
     assert (
         build_output_filename(consts, "ET01_1")
-        == "2026 STS2 T01 Seetal Doppel Part 1.mp4"
+        == "2026 STS2 T01 Seetal Doppel (Part 1).mp4"
     )
     assert (
         build_output_filename(consts, "ET01_2")
-        == "2026 STS2 T01 Seetal Doppel Part 2.mp4"
+        == "2026 STS2 T01 Seetal Doppel (Part 2).mp4"
     )
 
 
@@ -200,7 +200,7 @@ def test_build_output_filename_split_with_empty_user_part() -> None:
     consts = _consts(part="")
     assert (
         build_output_filename(consts, "ET05_3")
-        == "2026 STS2 T05 Seetal Doppel Part 3.mp4"
+        == "2026 STS2 T05 Seetal Doppel (Part 3).mp4"
     )
 
 

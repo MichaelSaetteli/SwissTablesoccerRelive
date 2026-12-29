@@ -27,10 +27,12 @@ from pipeline.config_loader import (
     PipelineConfig,
     ensure_pipeline_dirs,
     load_config,
+    parse_folder_name,
 )
-from pipeline.merge_ffmpeg import MergeResult, merge_all
-from pipeline.organize_folders import organize_root
-from pipeline.rename_mp4 import rename_root
+from pipeline import merge_ffmpeg
+from pipeline.merge_ffmpeg import merge_all
+from pipeline.organize_folders import split_folder
+from pipeline.rename_mp4 import rename_folder
 from pipeline.status_file import now_iso
 
 from .status import State, StatusWriter, status_path_for
@@ -53,10 +55,17 @@ def _lock_for(config: PipelineConfig) -> threading.Lock:
 # ---------------------------------------------------------------------------
 
 def detect_folders(eingang: Path) -> List[Path]:
-    """Return ET-folders directly inside *eingang*, sorted by name."""
+    """Return the card folders directly inside *eingang*, sorted by name.
+
+    Folders of the NAS itself (@eaDir, #recycle) and hidden ones are no
+    cards. Other wrong names are returned, so that the run reports them.
+    """
     if not eingang.is_dir():
         return []
-    return sorted(p for p in eingang.iterdir() if p.is_dir())
+    return sorted(
+        p for p in eingang.iterdir()
+        if p.is_dir() and not p.name.startswith(("@", "#", "."))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +79,29 @@ def _step_move(folders: Sequence[Path], work_dir: Path) -> List[Path]:
         move_path(folder, target)
         moved_folders.append(target)
     return moved_folders
+
+
+def _left_behind(
+    work_dir: Path, moved: Sequence[Path],
+    recorder: "_NullRecorder|_DBRecorder",
+) -> List[Path]:
+    """ET-folders in work/ whose processing was interrupted.
+
+    work/ keeps the originals of every finished card until tiering, so only
+    cards without a finished run belong here. Failed cards stay out as well:
+    the operator restarts them, they must not fail each following card.
+    """
+    result: List[Path] = []
+    for folder in detect_folders(work_dir):
+        if folder in moved:
+            continue
+        try:
+            parse_folder_name(folder.name)
+        except ValueError:
+            continue  # e.g. @eaDir
+        if not recorder.is_finished(folder.name):
+            result.append(folder)
+    return result
 
 
 # Stream-copy concat means output bytes ~= sum of input bytes. We add a
@@ -119,6 +151,11 @@ class _NullRecorder:
     """No-op recorder used when no db_path is configured."""
     tournament_id: int = 0
 
+    def is_finished(self, folder_name: str) -> bool:
+        # Unknown without a DB. Merging a whole tournament again is worse
+        # than leaving an interrupted card to the operator.
+        return True
+
     def start_run(self, folder_name: str, input_bytes: int = 0) -> Optional[int]:
         return None
 
@@ -147,6 +184,14 @@ class _DBRecorder:
         tournament = get_or_create_active_tournament(self._db, discipline)
         assert tournament.id is not None
         self.tournament_id = tournament.id
+
+    def is_finished(self, folder_name: str) -> bool:
+        """True if the latest run of this folder ended, in any tournament."""
+        row = self._db.execute(
+            "SELECT state FROM runs WHERE discipline = ? AND folder_name = ? "
+            "ORDER BY id DESC LIMIT 1", (self._discipline, folder_name),
+        ).fetchone()
+        return row is not None and row["state"] in ("done", "error")
 
     def start_run(self, folder_name: str, input_bytes: int = 0) -> Optional[int]:
         from db.runs import start_run
@@ -198,6 +243,10 @@ class PipelineRunError(RuntimeError):
     """Raised when the pipeline cannot complete a run."""
 
 
+class PipelineNotReadyError(PipelineRunError):
+    """Paused or busy: nothing is wrong, the same call works later."""
+
+
 def _resolve_db_path(config: PipelineConfig) -> Optional[Path]:
     """The DB lives next to the config files; if source_path is missing
     we run without persistence (tests, ad-hoc CLI usage)."""
@@ -233,7 +282,7 @@ def run_pipeline(
         try:
             from db import is_paused, open_db
             if is_paused(open_db(effective_db), config.discipline):
-                raise PipelineRunError(
+                raise PipelineNotReadyError(
                     f"Pipeline for {config.discipline} is paused - "
                     f"resume it in the UI before triggering a run"
                 )
@@ -245,7 +294,7 @@ def run_pipeline(
 
     lock = _lock_for(config)
     if not lock.acquire(blocking=False):
-        raise PipelineRunError(
+        raise PipelineNotReadyError(
             f"Pipeline for {config.discipline} is already running"
         )
 
@@ -296,13 +345,38 @@ def run_pipeline(
             f"in {move_t['duration_s']:.2f}s"
         )
 
-        # --- Step 2: organize (split >24)
-        writer.update(state=State.ORGANIZING)
-        with _timed_phase() as org_t:
-            prepared = organize_root(
-                config.paths.work,
-                max_files=config.max_files_per_folder,
+        # Only these cards are processed. work/ also holds the finished ones.
+        cards = moved_folders + _left_behind(
+            config.paths.work, moved_folders, recorder,
+        )
+        if len(cards) > len(moved_folders):
+            writer.append_log(
+                "Picking up interrupted folder(s): "
+                f"{[p.name for p in cards[len(moved_folders):]]}"
             )
+
+        # --- Step 2: organize (split what is longer than 12 h)
+        writer.update(state=State.ORGANIZING)
+        prepared: List[Path] = []
+        unprepared: List[str] = []
+        with _timed_phase() as org_t:
+            for card in cards:
+                try:
+                    prepared.extend(split_folder(
+                        card, max_files=config.max_files_per_folder,
+                        max_seconds=config.max_video_seconds,
+                        prober=merge_ffmpeg._default_prober,
+                    ))
+                except OSError as exc:
+                    # One bad card must not stop the others. The failed run
+                    # shows it to the operator and keeps it out of later runs.
+                    unprepared.append(card.name)
+                    recorder.finish_run(
+                        recorder.start_run(card.name), "error",
+                        error=f"split failed: {exc}",
+                    )
+                    writer.append_log(f"FAIL   {card.name} split: {exc}")
+        prepared.sort()
         writer.append_log(
             f"Organized into {len(prepared)} folder(s) "
             f"in {org_t['duration_s']:.2f}s: "
@@ -312,7 +386,7 @@ def run_pipeline(
         # --- Step 3: rename to video_NNN.mp4
         writer.update(state=State.RENAMING)
         with _timed_phase() as rn_t:
-            renamed = rename_root(config.paths.work)
+            renamed = [f for p in prepared for f in rename_folder(p)]
         writer.append_log(
             f"Renamed {len(renamed)} mp4 file(s) "
             f"in {rn_t['duration_s']:.2f}s"
@@ -376,10 +450,11 @@ def run_pipeline(
                 f"FAIL   {r.folder.name} rc={r.returncode}{log_hint}"
             )
 
-        if failed:
+        if failed or unprepared:
+            names = [r.folder.name for r in failed] + unprepared
             error_summary = (
-                f"{len(failed)} of {len(results)} merge(s) failed: "
-                f"{[r.folder.name for r in failed]}"
+                f"{len(names)} of {len(results) + len(unprepared)} "
+                f"folder(s) failed: {names}"
             )
             writer.fail_run(error_summary)
             return writer
