@@ -147,7 +147,7 @@ def test_verified_card_ends_up_released_in_the_right_folder(box, nas) -> None:
     assert (row.state, row.discipline, row.table_name) == ("released", "Doppel", "ET07")
     view = box.view("DT07")
     assert (view.state, view.sent_bytes) == ("done", 3000)
-    assert box.uploader.nas_ok
+    assert box.uploader.link.ok
     assert not box.uploader.step()  # nothing left
 
     box.restart()
@@ -171,7 +171,7 @@ def test_network_drop_resumes_with_the_missing_file(box, nas) -> None:
     box.client_class, calls = breaking_client(2, ConnectionError("gone"))
     box.card("a", "ET01")
     box.uploader.step()
-    assert not box.uploader.nas_ok
+    assert not box.uploader.link.ok
     assert box.view("ET01").state == "queued"
     assert not box.uploader.step()  # waits instead of hammering
     box.clock.now += 20
@@ -187,16 +187,16 @@ def test_nas_unreachable_from_the_start(box, nas) -> None:
     box.uploader._config = BoxConfig(
         storage_root=box.hw.ssd, server_url="http://127.0.0.1:9")
     box.uploader.step()
-    assert box.uploader.nas_ok is False
-    assert box.uploader.nas_message == "NAS nicht erreichbar"
+    assert box.uploader.link.ok is False
+    assert box.uploader.link.message == "NAS nicht erreichbar"
 
 
 def test_wrong_password_is_reported_without_showing_it(box, nas) -> None:
     box.card("a", "ET01")
     box.uploader._credentials = Credentials(TEST_USER, "falsch-geheim")
     box.uploader.step()
-    assert "Anmeldung" in box.uploader.nas_message
-    assert "falsch-geheim" not in box.uploader.nas_message
+    assert "Anmeldung" in box.uploader.link.message
+    assert "falsch-geheim" not in box.uploader.link.message
     assert "falsch-geheim" not in repr(box.uploader._credentials)
 
 

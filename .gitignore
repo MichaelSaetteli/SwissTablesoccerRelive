@@ -46,5 +46,6 @@ config/status_*.json
 status_*.json
 upload_status_*.json
 config/upload_status_*.json
+box_status.json
 youtube_token.json
 client_secrets.json

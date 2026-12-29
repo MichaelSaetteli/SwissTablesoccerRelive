@@ -6,5 +6,7 @@
   "min_free_gb": 5,
   "require_storage_mount": true,
   "server_url": "http://relive-nas:8080",
-  "credentials_file": "/etc/sts-upload-box/credentials.json"
+  "credentials_file": "/etc/sts-upload-box/credentials.json",
+  "name": "Upload-Box",
+  "web_port": 80
 }

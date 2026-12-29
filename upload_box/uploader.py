@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional
 from upload_box.config import BoxConfig, Credentials
 from upload_box.copier import StorageError
 from upload_box.jobs import JOB_VERIFIED, IngestJob, JobStore
-from upload_box.nas_client import NasClient, UploadPaused
+from upload_box.nas_client import NasClient, NasLink, UploadPaused
 from upload_client.api_client import ApiClient, ApiError, AuthError, ManifestRejected
 from upload_client.manifest import CardManifest, build_manifest
 from upload_client.marker import CardMarker
@@ -108,8 +108,7 @@ class Uploader:
         self._held: Dict[str, str] = {}          # job id -> message
         self._not_before: Dict[str, float] = {}  # job id -> monotonic time
         self._offline_until = 0.0
-        self.nas_ok: Optional[bool] = None       # None: not tried yet
-        self.nas_message = "Noch keine Verbindung versucht"
+        self.link = NasLink()
 
     # -- thread ------------------------------------------------------------
 
@@ -177,7 +176,7 @@ class Uploader:
                 self._offline(f"NAS meldet einen Fehler: {exc}")
         except OSError as exc:
             logger.info("NAS unreachable: %s", exc)
-            self._offline("NAS nicht erreichbar")
+            self._offline("NAS nicht erreichbar", unreachable=True)
         finally:
             with self._lock:
                 self._current = None
@@ -188,10 +187,8 @@ class Uploader:
         self._held[job.id] = message
         self._not_before[job.id] = self._clock() + seconds
 
-    def _offline(self, message: str) -> None:
-        if message != self.nas_message:
-            logger.warning(message)
-        self.nas_ok, self.nas_message = False, message
+    def _offline(self, message: str, *, unreachable: bool = False) -> None:
+        self.link.set(False, message, unreachable=unreachable)
         self._offline_until = self._clock() + _OFFLINE_SECONDS
 
     # -- one card ----------------------------------------------------------
@@ -202,7 +199,7 @@ class Uploader:
             self._config.server_url,
             on_bytes=self._count, should_stop=self._stopping.is_set)
         api.login(self._credentials.username, self._credentials.password)
-        self.nas_ok, self.nas_message = True, "Verbunden"
+        self.link.set(True, "Verbunden")
 
         records = StateStore(self._config.storage_root / "uploads.json")
         engine = UploadEngine(api, records)
@@ -334,6 +331,11 @@ class Uploader:
         self._sent += sent
 
     # -- read model --------------------------------------------------------
+
+    @property
+    def busy(self) -> bool:
+        with self._lock:
+            return self._current is not None
 
     def view(self, job: IngestJob) -> Optional[UploadView]:
         """Upload state of one job, ``None`` if it is not up for upload."""

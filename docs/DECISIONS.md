@@ -34,6 +34,9 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 * **Kartennamen: nur `ETnn` und `DTnn`.** `E01`/`D01`, die das
   Windows-Programm annahm, gelten auf der Box als unbekannt.
 
+**Umsetzung der Statusmeldung:** Nur die letzte Meldung zaehlt. Sie liegt als
+`box_status.json` neben den Konfigurationen; die Datenbank bleibt unveraendert.
+
 **Folge fuer den Betrieb:** Karten mit altem Namen vor dem Turnier umbenennen.
 
 ---

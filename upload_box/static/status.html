@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload-Box</title>
+  <link rel="stylesheet" href="/static/status.css">
+</head>
+<body>
+  <header class="signal" id="signal" data-level="idle" role="status">
+    <h1 id="title">Box startet</h1>
+    <p id="text">Einen Moment bitte.</p>
+  </header>
+
+  <main>
+    <ul class="slots" id="slots" aria-label="Karten"></ul>
+
+    <section class="bars" aria-label="Fortschritt">
+      <div class="bar">
+        <div class="bar-label"><span>Kopiert</span><span id="copy-text"></span></div>
+        <progress id="copy-bar" max="100" value="0" aria-label="Kopiert"></progress>
+      </div>
+      <div class="bar">
+        <div class="bar-label"><span>Hochgeladen</span><span id="send-text"></span></div>
+        <progress id="send-bar" max="100" value="0" aria-label="Hochgeladen"></progress>
+      </div>
+    </section>
+
+    <ul class="notices" id="notices" aria-label="Hinweise"></ul>
+  </main>
+
+  <footer>
+    <span class="link" id="nas" data-ok="unknown"></span>
+    <span id="address"></span>
+  </footer>
+  <script src="/static/status.js"></script>
+</body>
+</html>
