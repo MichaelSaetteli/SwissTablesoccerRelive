@@ -23,6 +23,8 @@ class BoxConfig:
     require_storage_mount: bool = True
     server_url: str = ""                   # empty: only copy, never upload
     credentials_file: Path = Path("/etc/sts-upload-box/credentials.json")
+    name: str = "Upload-Box"               # shown in Relive
+    web_port: int = 80                     # status page; 0: none
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_parallel_cards <= 24:
@@ -31,6 +33,8 @@ class BoxConfig:
             raise ConfigError("poll_seconds muss grösser als 0 sein")
         if self.min_free_gb < 0:
             raise ConfigError("min_free_gb darf nicht negativ sein")
+        if not 0 <= self.web_port <= 65535:
+            raise ConfigError("web_port muss zwischen 0 und 65535 liegen")
         if self.server_url and not self.server_url.startswith(
                 ("http://", "https://")):
             raise ConfigError("server_url muss mit http:// oder https:// beginnen")

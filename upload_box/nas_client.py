@@ -7,12 +7,15 @@ replaced here. The endpoint and the request format stay exactly the same.
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any, BinaryIO, Callable, Dict, Optional
 
 from upload_box.copier import StorageError
 from upload_client.api_client import ApiClient
+
+logger = logging.getLogger("upload_box.nas")
 
 # (connect, answer). While sending, a dead line is noticed by the connect
 # timeout; after the last byte the NAS only has to store the file.
@@ -21,6 +24,20 @@ TIMEOUT = (10, 300)
 
 class UploadPaused(OSError):
     """The box is shutting down; the upload continues after the next start."""
+
+
+class NasLink:
+    """Is the NAS there? Shared by everything that talks to it."""
+
+    def __init__(self) -> None:
+        self.ok: Optional[bool] = None  # None: not tried yet
+        self.message = "Verbindung wird geprüft"
+        self.unreachable = False        # a network problem, not a refusal
+
+    def set(self, ok: bool, message: str, *, unreachable: bool = False) -> None:
+        if message != self.message:
+            logger.log(logging.INFO if ok else logging.WARNING, message)
+        self.ok, self.message, self.unreachable = ok, message, unreachable
 
 
 class MultipartFile:
@@ -98,8 +115,9 @@ class NasClient(ApiClient):
         session: Optional[Any] = None,
         on_bytes: Callable[[int], None] = lambda n: None,
         should_stop: Callable[[], bool] = lambda: False,
+        timeout: Any = TIMEOUT,
     ) -> None:
-        super().__init__(base_url, session=session, timeout=TIMEOUT)
+        super().__init__(base_url, session=session, timeout=timeout)
         self._on_bytes = on_bytes
         self._should_stop = should_stop
 
@@ -125,3 +143,8 @@ class NasClient(ApiClient):
                 raise body.problem
             raise
         return self._expect(resp, what="Datei hochladen", codes=(200,))
+
+    def report_status(self, document: Dict[str, Any]) -> None:
+        resp = self._session.post(
+            self._url("/api/box/status"), json=document, timeout=self.timeout)
+        self._expect(resp, what="Stand melden", codes=(200,))

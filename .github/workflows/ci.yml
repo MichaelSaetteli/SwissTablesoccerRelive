@@ -94,7 +94,7 @@ jobs:
           python -c "import youtube.metadata_builder, youtube.oauth_setup, youtube.upload_status, youtube.youtube_uploader"
           python -c "import db, db.control, db.runs, db.schema, db.tournaments, db.estimates"
           python -c "import archive, archive.archiver, archive.tiering"
-          python -c "import upload_box.service, upload_box.__main__, upload_box.hardware_check"
+          python -c "import upload_box.service, upload_box.__main__, upload_box.hardware_check, upload_box.web, web.box_status"
       - name: Validate docker-compose.yml
         # The compose file uses ${VAR:?...} for secrets so production
         # cannot start with placeholder values. CI just needs dummy

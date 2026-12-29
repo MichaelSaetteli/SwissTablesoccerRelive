@@ -1,0 +1,162 @@
+/* Touch display 720 x 1280, read from an arm's length away in a bright hall.
+ * Colour is used for one thing only: the state of a card or of the box. */
+:root {
+  --green: #0a7a3c;
+  --yellow: #ffc21a;
+  --red: #c3161c;
+  --ink: #12211a;
+  --soft: #51625a;
+  --ground: #eef2f0;
+  --line: #c3cec8;
+  --gap: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The one loud element: what to do now. */
+.signal {
+  min-height: 250px;
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--ink);
+  color: #fff;
+}
+.signal h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 9.4vw, 4.4rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.signal p {
+  margin: 14px 0 0;
+  font-size: clamp(1.1rem, 3.9vw, 1.75rem);
+  line-height: 1.3;
+}
+.signal p:empty { display: none; }
+.signal[data-level="green"] { background: var(--green); }
+.signal[data-level="yellow"] { background: var(--yellow); color: var(--ink); }
+.signal[data-level="red"] { background: var(--red); }
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 20px;
+}
+
+.slots {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(84px, 1fr);
+  gap: var(--gap);
+  max-height: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.slot {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--yellow);
+}
+.slot b {
+  font-size: clamp(1.15rem, 4.6vw, 2.1rem);
+  font-weight: 800;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slot span {
+  font-size: clamp(0.8rem, 2.9vw, 1.3rem);
+  line-height: 1.2;
+}
+.slot[data-color="green"] { background: var(--green); color: #fff; }
+.slot[data-color="red"] { background: var(--red); color: #fff; }
+.slot[data-color="empty"] {
+  background: none;
+  border: 2px dashed var(--line);
+}
+
+.bars { display: grid; gap: 16px; }
+.bar-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: clamp(1rem, 3.2vw, 1.4rem);
+  font-weight: 600;
+}
+.bar-label span + span { font-weight: 400; text-align: right; }
+progress {
+  display: block;
+  width: 100%;
+  height: 18px;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--ink); }
+progress::-moz-progress-bar { background: var(--ink); }
+
+.notices {
+  margin: 0;
+  padding: 14px 18px;
+  list-style: none;
+  border-left: 6px solid var(--red);
+  background: #fff;
+  font-size: clamp(0.95rem, 2.9vw, 1.2rem);
+  line-height: 1.35;
+}
+.notices:empty { display: none; }
+.notices li + li { margin-top: 8px; }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 20px;
+  padding: 0 20px 18px;
+  color: var(--soft);
+  font-size: clamp(0.9rem, 2.7vw, 1.15rem);
+}
+.link::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.45em;
+  border-radius: 50%;
+  background: var(--line);
+}
+.link[data-ok="true"]::before { background: var(--green); }
+.link[data-ok="false"] { color: var(--red); font-weight: 600; }
+.link[data-ok="false"]::before { background: var(--red); }

@@ -8,7 +8,7 @@ Kern von `upload_client/` auf und ändert dort nichts.
 |---|---|---|
 | 1 | Karten erkennen, auf die SSD kopieren, prüfen, Zustand sichern | gebaut |
 | 2 | Warteschlange und Upload zur NAS | gebaut |
-| 3 | Statusseite für Touchscreen und Handy | offen |
+| 3 | Statusseite für Touchscreen und Handy, Meldung an Relive | gebaut |
 | 4 | Autostart, WLAN, Updates, Installation | offen |
 
 ## Hardware prüfen
@@ -55,6 +55,31 @@ mkdir -p ~/sts-box && curl -fsSL https://github.com/MichaelSaetteli/SwissTableso
 * Die Schnittstelle `/api/upload/*` ist unverändert. Neu ist nur, dass die Box
   Videos direkt von der SSD sendet statt über den Arbeitsspeicher.
 
+## Statusseite
+
+Dieselbe Seite auf dem Touchscreen und auf dem Handy im gleichen Netz (Adresse
+steht unten auf dem Touchscreen). Sie zeigt nur an und braucht keine Anmeldung.
+
+* **Band oben:** ein Satz, was zu tun ist. Was zuerst zutrifft, gewinnt: SSD
+  fehlt, Karte neu einstecken, Kopieren läuft, keine Verbindung, Upload läuft,
+  alles fertig, Karten einstecken.
+* **Farbe einer Karte** beantwortet nur «darf sie raus?»: Grün ja, Gelb noch
+  nicht, Rot neu einstecken. Eine Karte mit unbekanntem Namen ist deshalb grün,
+  sobald sie kopiert ist, und steht zusätzlich unter den Hinweisen.
+* **Hinweise** sind für Michael, nicht für den Operator.
+* **Runde:** Die Balken zählen alle Karten seit der letzten Pause von mehr als
+  12 Stunden ohne offene Arbeit, also in der Regel ein Turnier.
+* Eine zu früh gezogene Karte wird 48 Stunden lang verlangt, danach nur noch
+  fortgesetzt, falls sie wieder kommt.
+
+## Meldung an Relive
+
+Alle 30 Sekunden schickt die Box denselben Stand an `POST /api/box/status`
+(gleiche Anmeldung wie der Upload). Relive zeigt ihn im Tab «System» und sagt,
+wenn die Box länger als 2 Minuten schweigt. Gespeichert wird nur die letzte
+Meldung, in `box_status.json` neben den Konfigurationen, nicht in der Datenbank.
+Kennt die NAS den Endpunkt noch nicht, lädt die Box trotzdem hoch.
+
 ## Ablage auf der SSD
 
 ```
@@ -71,7 +96,8 @@ Stromausfall zuverlässig.
 Vorlage: `config/upload_box.example.json`. `max_parallel_cards` bestimmt, wie
 viele Karten gleichzeitig gelesen werden. Ohne `server_url` kopiert die Box nur.
 Die Anmeldung für Relive steht in `credentials_file` (`username`, `password`),
-nie im Repo.
+nie im Repo. `web_port` ist der Port der Statusseite (0 schaltet sie aus),
+`name` erscheint in Relive.
 
 ```bash
 sudo python3 -m upload_box --config upload_box.json
