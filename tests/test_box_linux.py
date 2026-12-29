@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from tests.box_helpers import settle, write_video
+from tests.box_helpers import settle, wait_until, write_video
 from upload_box.config import BoxConfig
 from upload_box.devices import find_cards, read_block_devices
 from upload_box.mounting import CardMounter
@@ -63,7 +63,9 @@ def test_real_cards_end_to_end(tmp_path, make_volume) -> None:
             read_block_devices(), transports=("",), require_removable=False)
         return [c for c in found if c.path in loops]
 
-    assert {c.label for c in cards()} == {"ET01", "DT02"}
+    # udev reads the names a moment after the volume appears. The box simply
+    # looks again on its next pass; so does this test.
+    wait_until(lambda: {c.label for c in cards()} == {"ET01", "DT02"})
     assert all(c.volume_id for c in cards())
 
     ssd = tmp_path / "ssd"
@@ -89,11 +91,13 @@ def test_real_cards_end_to_end(tmp_path, make_volume) -> None:
 
 def test_cards_are_mounted_read_only(tmp_path, make_volume) -> None:
     loop = make_volume("ET03", "exfat")
-    (card,) = [
-        c for c in find_cards(
+    def cards():
+        found = find_cards(
             read_block_devices(), transports=("",), require_removable=False)
-        if c.path == loop
-    ]
+        return [c for c in found if c.path == loop]
+
+    wait_until(lambda: len(cards()) == 1)
+    (card,) = cards()
     mounter = CardMounter(tmp_path / "run")
     root = mounter.mount(card)
     try:
