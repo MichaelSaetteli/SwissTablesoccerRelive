@@ -62,6 +62,20 @@ jobs:
             pytest-results/
             coverage.xml
 
+  upload-box-linux:
+    name: upload box on real FAT/exFAT volumes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Raspberry Pi OS (trixie) ships 3.13.
+          python-version: '3.13'
+      - run: sudo apt-get update -qq && sudo apt-get install -y exfatprogs dosfstools
+      - run: pip install -r requirements-dev.txt
+      - name: Mount, copy and verify loop-device cards (needs root)
+        run: sudo env STS_BOX_LINUX=1 "$(which python)" -m pytest tests/test_box_linux.py -v
+
   lint:
     name: import + syntax sanity
     runs-on: ubuntu-latest
@@ -80,6 +94,7 @@ jobs:
           python -c "import youtube.metadata_builder, youtube.oauth_setup, youtube.upload_status, youtube.youtube_uploader"
           python -c "import db, db.control, db.runs, db.schema, db.tournaments, db.estimates"
           python -c "import archive, archive.archiver, archive.tiering"
+          python -c "import upload_box.service, upload_box.__main__, upload_box.hardware_check"
       - name: Validate docker-compose.yml
         # The compose file uses ${VAR:?...} for secrets so production
         # cannot start with placeholder values. CI just needs dummy
