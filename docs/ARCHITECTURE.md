@@ -112,7 +112,7 @@ Danach, von Hand im Tab System: Archivieren auf /volume2 (Kap. 8).
 |---|---|---|---|---|
 | GET | `/api/state/<discipline>` | login | 200 `{pipeline, upload, files}` | Combined Status-Poll (UI-Polling alle 3s) |
 | POST | `/api/run/<discipline>` | login | 202 `{status, discipline}` / 409 | Pipeline manuell auslösen |
-| GET | `/api/upload-preview/<discipline>` | login | 200 `{files[], quota_hint, total}` | Vorschau Titel + YouTube-Quota |
+| GET | `/api/upload-preview/<discipline>` | login | 200 `{files[], quota_hint, total, playlist, warnings[]}` | Vorschau Titel, Beschreibung und Playlist, Warnung bei leeren Feldern, YouTube-Quota |
 | POST | `/api/upload/<discipline>` | login | 202 `{status, discipline}` / 409 | Upload-Batch starten |
 | GET | `/api/filename-config/<discipline>` | login | 200 `{jahr, sts_nummer, turniername, disziplin, part}` | Aktuelle Konstanten |
 | POST | `/api/filename-config/<discipline>` | login | 200 (aktualisierte Werte) | Konstanten persistieren |

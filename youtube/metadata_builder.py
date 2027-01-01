@@ -152,6 +152,54 @@ def build_upload_batch(
     ]
 
 
+def new_playlist_title(config: PipelineConfig) -> str:
+    """Title of the playlist an upload would create, ``""`` if it creates none."""
+    yt = config.youtube
+    if not yt.get("playlist_create_new", False):
+        return ""
+    consts = config.filename_constants
+    return (
+        str(yt.get("playlist_new_title", "") or "").strip()
+        or f"{yt.get('tournament_name') or consts.turniername} "
+           f"{consts.disziplin}".strip()
+    )
+
+
+def upload_warnings(config: PipelineConfig) -> List[str]:
+    """German hints about empty fields that would leave gaps on YouTube.
+
+    Only fields the operator's own templates use are reported, so a
+    template without ``{ort}`` never asks for a location.
+    """
+    yt = config.youtube
+    title = str(yt.get("title_template", "") or "")
+    description = str(yt.get("description_template", "") or "")
+    used = set(PLACEHOLDER_RE.findall(f"{title} {description}"))
+
+    def empty(key: str) -> bool:
+        return not str(yt.get(key, "") or "").strip()
+
+    warnings: List[str] = []
+    if not title.strip():
+        warnings.append("Das Titel-Template ist leer: Die Videos haben keinen Titel.")
+    new_playlist_named_after_tournament = (
+        bool(yt.get("playlist_create_new", False)) and empty("playlist_new_title")
+    )
+    if empty("tournament_name") and (
+        "turniername" in used or new_playlist_named_after_tournament
+    ):
+        fallback = config.filename_constants.turniername.strip()
+        warnings.append(
+            f"Der Turniername fehlt: Verwendet wird «{fallback}» aus den Dateinamen."
+            if fallback else "Der Turniername fehlt."
+        )
+    if "datum" in used and empty("date"):
+        warnings.append("Das Datum fehlt.")
+    if "ort" in used and empty("location"):
+        warnings.append("Der Ort fehlt.")
+    return warnings
+
+
 # ---------------------------------------------------------------------------
 # Quota hint (briefing s.6: 10'000 units/day standard, 1'600 per upload)
 # ---------------------------------------------------------------------------

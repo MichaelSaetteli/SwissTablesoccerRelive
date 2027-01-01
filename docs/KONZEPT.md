@@ -166,6 +166,10 @@ Jede Etappe ist für sich testbar und bringt das System in einen sauberen Zustan
 
 Etappe 1 bis 4 sind Voraussetzung für ein Turnier mit Aufnahme. Etappe 5 bis 7 können danach in beliebigem Tempo folgen. Etappe 1 und 3 werden in Claude Code umgesetzt.
 
+## Ideen für später
+
+- **Spielplan in der Beschreibung** (Michael Sätteli, 01.01.2027): Tisch, Disziplin und Turniertag sind bekannt. Aus der Turniersoftware liesse sich lesen, wer wann an welchem Tisch gespielt hat. Daraus entsteht für jedes Video eine Liste der Spiele mit Zeitmarken in der Beschreibung, einstellbar pro Turnier. Zu klären: woher die Spielzeiten kommen und wie genau sie sind, wie die Startzeit der Aufnahme dazu passt (Uhr der Kamera, Aufteilung nach 12 Stunden), die Grenze von 5000 Zeichen pro Beschreibung und ob Spielernamen öffentlich genannt werden dürfen.
+
 ## Offene Entscheide
 
 - [ ] Wann ist das nächste Turnier, das aufgenommen werden soll? Das bestimmt den Termin für Etappe 1 bis 4.
