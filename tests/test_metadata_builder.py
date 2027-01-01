@@ -12,8 +12,10 @@ from youtube.metadata_builder import (
     build_upload_batch,
     build_video_metadata,
     extract_kamera,
+    new_playlist_title,
     quota_hint,
     safe_format,
+    upload_warnings,
 )
 
 
@@ -167,3 +169,67 @@ def test_quota_hint_above_limit_is_warning() -> None:
     n = (DAILY_QUOTA // UNITS_PER_UPLOAD) + 1
     msg = quota_hint(n)
     assert "Achtung" in msg or "Quota" in msg
+
+
+# ---- upload_warnings ------------------------------------------------------
+
+def _config_for_warnings(path: Path, **youtube):
+    cfg = load_config(path)
+    cfg.youtube.clear()
+    cfg.youtube.update({
+        "title_template": "{turniername} {disziplin} {kamera}",
+        "description_template": "Aufnahme vom {datum} in {ort}.",
+        "playlist_create_new": True,
+    })
+    cfg.youtube.update(youtube)
+    return cfg
+
+
+def test_warnings_name_every_empty_field(doppel_config_path: Path) -> None:
+    # As on the NAS on 2027-01-01: "Aufnahme vom  in ."
+    cfg = _config_for_warnings(
+        doppel_config_path, tournament_name="", date=" ", location="")
+    warnings = " ".join(upload_warnings(cfg))
+    assert "Turniername fehlt" in warnings
+    assert cfg.filename_constants.turniername in warnings
+    assert "Datum fehlt" in warnings
+    assert "Ort fehlt" in warnings
+
+
+def test_no_warning_when_everything_is_filled(doppel_config_path: Path) -> None:
+    cfg = _config_for_warnings(
+        doppel_config_path,
+        tournament_name="STS Bern", date="17. Mai 2026", location="Bern")
+    assert upload_warnings(cfg) == []
+
+
+def test_fields_the_templates_do_not_use_are_not_asked_for(
+    doppel_config_path: Path,
+) -> None:
+    cfg = _config_for_warnings(
+        doppel_config_path, title_template="{kamera}", description_template="",
+        playlist_create_new=False)
+    assert upload_warnings(cfg) == []
+
+
+def test_empty_title_template_is_reported(doppel_config_path: Path) -> None:
+    cfg = _config_for_warnings(
+        doppel_config_path, title_template="", description_template="",
+        playlist_create_new=False)
+    assert any("Titel" in w for w in upload_warnings(cfg))
+
+
+# ---- new_playlist_title ---------------------------------------------------
+
+def test_playlist_title_falls_back_when_the_tournament_name_is_empty(
+    doppel_config_path: Path,
+) -> None:
+    cfg = _config_for_warnings(doppel_config_path, tournament_name="")
+    consts = cfg.filename_constants
+    assert new_playlist_title(cfg) == f"{consts.turniername} {consts.disziplin}"
+    cfg.youtube["tournament_name"] = "STS Bern"
+    assert new_playlist_title(cfg) == f"STS Bern {consts.disziplin}"
+    cfg.youtube["playlist_new_title"] = "Eigener Titel"
+    assert new_playlist_title(cfg) == "Eigener Titel"
+    cfg.youtube["playlist_create_new"] = False
+    assert new_playlist_title(cfg) == ""

@@ -24,7 +24,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from pipeline.config_loader import PipelineConfig
 
-from .metadata_builder import VideoMetadata, build_upload_batch, quota_hint
+from .metadata_builder import (
+    VideoMetadata, build_upload_batch, new_playlist_title, quota_hint,
+)
 from .upload_status import UploadStatusWriter, upload_status_path_for
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -187,11 +189,7 @@ def _resolve_playlist(
     existing_id = str(yt.get("playlist_id", "") or "").strip()
 
     if create_new:
-        new_title = (
-            str(yt.get("playlist_new_title", "") or "").strip()
-            or f"{yt.get('tournament_name', config.filename_constants.turniername)} "
-               f"{config.filename_constants.disziplin}"
-        ).strip()
+        new_title = new_playlist_title(config)
         playlist_id = create_playlist(service, new_title)
         writer.append_log(f"Playlist '{new_title}' angelegt (id={playlist_id})")
         return playlist_id

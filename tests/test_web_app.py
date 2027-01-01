@@ -445,6 +445,25 @@ def test_upload_preview_lists_titles(app, client) -> None:
     assert "Units" in data["quota_hint"]
 
 
+def test_upload_preview_warns_about_empty_fields(app, client) -> None:
+    _login(client)
+    cfg = app.config["PIPELINE_CONFIGS"]["Doppel"]
+    cfg.paths.output.mkdir(parents=True, exist_ok=True)
+    cfg.youtube.update({
+        "tournament_name": "STS Bern", "date": "", "location": "Bern",
+        "title_template": "{turniername} {kamera}",
+        "description_template": "{datum} {ort}",
+        "playlist_create_new": True, "playlist_new_title": "",
+    })
+    # Nothing to upload, nothing to warn about.
+    assert client.get("/api/upload-preview/Doppel").get_json()["warnings"] == []
+
+    make_mp4(cfg.paths.output, "2026 STS2 T01 Seetal Doppel.mp4")
+    data = client.get("/api/upload-preview/Doppel").get_json()
+    assert data["warnings"] == ["Das Datum fehlt."]
+    assert data["playlist"] == "STS Bern Doppel"
+
+
 def test_upload_preview_empty_output(app, client) -> None:
     _login(client)
     cfg = app.config["PIPELINE_CONFIGS"]["Doppel"]

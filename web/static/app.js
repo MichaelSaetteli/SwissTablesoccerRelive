@@ -345,12 +345,13 @@
     const discipline = panel.dataset.discipline;
     const list = panel.querySelector('[data-field="upload_preview"]');
     const quotaEl = panel.querySelector('[data-field="quota_hint"]');
-    if (!list) return;
+    const warnEl = panel.querySelector('[data-field="upload_warnings"]');
+    if (!list) return null;
     try {
       const res = await fetch(`/api/upload-preview/${discipline}`, {
         credentials: "same-origin",
       });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = await res.json();
       if (!data.files || data.files.length === 0) {
         list.innerHTML = '<li class="empty">Noch keine Videos vorhanden.</li>';
@@ -358,11 +359,19 @@
         list.innerHTML = data.files
           .map((f) => {
             const title = escapeHtml(f.title || "(kein Titel)");
+            const description = escapeHtml(f.description || "(keine Beschreibung)");
             const file = escapeHtml(f.file);
             return `<li><strong>${title}</strong>` +
-                   `<br><span class="size">${file}</span></li>`;
+                   `<br>${description}` +
+                   `<br><span class="size">Datei: ${file}</span></li>`;
           })
           .join("");
+      }
+      const playlistEl = panel.querySelector('[data-field="upload_playlist"]');
+      if (playlistEl) {
+        playlistEl.textContent = data.playlist
+          ? `Neue Playlist (privat): ${data.playlist}` : "";
+        playlistEl.hidden = !data.playlist;
       }
       if (quotaEl) {
         if (data.quota_hint) {
@@ -372,8 +381,16 @@
           quotaEl.hidden = true;
         }
       }
+      if (warnEl) {
+        const warnings = data.warnings || [];
+        warnEl.innerHTML = warnings
+          .map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+        warnEl.hidden = warnings.length === 0;
+      }
+      return data;
     } catch (e) {
       console.warn("preview failed", e);
+      return null;
     }
   }
 
@@ -434,6 +451,22 @@
         const discipline = panel.dataset.discipline;
         btn.disabled = true;
         try {
+          // Ask the server again: the fields may have changed since the
+          // preview was drawn.
+          const preview = await loadUploadPreview(panel);
+          const warnings = preview
+            ? preview.warnings || []
+            : ["Die Angaben konnten nicht geprüft werden."];
+          if (warnings.length > 0 && !confirm(
+            "Vor dem Upload zu YouTube:\n\n" +
+            warnings.map((w) => `- ${w}`).join("\n") +
+            (preview && preview.files.length > 0
+              ? `\n\nSo sieht das erste Video aus:\n${preview.files[0].title}\n` +
+                preview.files[0].description
+              : "") +
+            "\n\nAusfüllen kannst du das unter «YouTube-Konfiguration». " +
+            "Trotzdem hochladen?"
+          )) return;
           const res = await fetch(`/api/upload/${discipline}`, {
             method: "POST",
             credentials: "same-origin",
@@ -635,6 +668,7 @@
             status.hidden = false;
             setTimeout(() => { status.hidden = true; }, 3000);
           }
+          if (res.ok) loadUploadPreview(panel);
         } catch (e) {
           if (status) {
             status.textContent = `Fehler: ${e}`;

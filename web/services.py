@@ -31,7 +31,9 @@ from watcher.status import (
 from youtube.metadata_builder import (
     VideoMetadata,
     build_upload_batch,
+    new_playlist_title,
     quota_hint,
+    upload_warnings,
 )
 from youtube.upload_status import (
     UploadState,
@@ -222,6 +224,8 @@ def get_upload_preview(config: PipelineConfig) -> Dict[str, object]:
     return {
         "files": [m.to_dict() for m in metadata],
         "quota_hint": quota_hint(len(file_names)),
+        "playlist": new_playlist_title(config) if file_names else "",
+        "warnings": upload_warnings(config) if file_names else [],
         "total": len(file_names),
     }
 
