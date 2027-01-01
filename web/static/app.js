@@ -341,6 +341,27 @@
   }
 
   // ----- Upload preview + upload trigger + status polling ---------------
+  function renderPreviewRow(f) {
+    const title = escapeHtml(f.title || "(kein Titel)");
+    const file = escapeHtml(f.file);
+    const button = (again, label) =>
+      `<button type="button" class="link-button" data-action="upload-again"` +
+      ` data-file="${file}" data-again="${again}">${label}</button>`;
+    if (f.uploaded) {
+      const url = `https://studio.youtube.com/video/${encodeURIComponent(f.video_id)}/edit`;
+      return `<li class="uploaded"><strong>${title}</strong>` +
+             `<br>✓ Schon auf YouTube, wird übersprungen. ` +
+             `<a href="${url}" target="_blank" rel="noopener">Ansehen</a> ` +
+             button(true, "Nochmals hochladen") +
+             `<br><span class="size">Datei: ${file}</span></li>`;
+    }
+    return `<li><strong>${title}</strong>` +
+           `<br>${escapeHtml(f.description || "(keine Beschreibung)")}` +
+           (f.again
+             ? `<br>Wird nochmals hochgeladen. ${button(false, "Doch nicht")}` : "") +
+           `<br><span class="size">Datei: ${file}</span></li>`;
+  }
+
   async function loadUploadPreview(panel) {
     const discipline = panel.dataset.discipline;
     const list = panel.querySelector('[data-field="upload_preview"]');
@@ -356,21 +377,14 @@
       if (!data.files || data.files.length === 0) {
         list.innerHTML = '<li class="empty">Noch keine Videos vorhanden.</li>';
       } else {
-        list.innerHTML = data.files
-          .map((f) => {
-            const title = escapeHtml(f.title || "(kein Titel)");
-            const description = escapeHtml(f.description || "(keine Beschreibung)");
-            const file = escapeHtml(f.file);
-            return `<li><strong>${title}</strong>` +
-                   `<br>${description}` +
-                   `<br><span class="size">Datei: ${file}</span></li>`;
-          })
-          .join("");
+        list.innerHTML = data.files.map(renderPreviewRow).join("");
       }
       const playlistEl = panel.querySelector('[data-field="upload_playlist"]');
       if (playlistEl) {
         playlistEl.textContent = data.playlist
-          ? `Neue Playlist (privat): ${data.playlist}` : "";
+          ? (data.playlist_exists ? "Playlist (wird weiter verwendet): "
+                                  : "Neue Playlist (privat): ") + data.playlist
+          : "";
         playlistEl.hidden = !data.playlist;
       }
       if (quotaEl) {
@@ -400,6 +414,12 @@
       if (el) el.textContent = val == null ? "--" : val;
     };
     set("upload_state", s.state);
+    // A video was finished since the last poll: redraw what is still missing.
+    const seen = `${s.state} ${s.completed_files}`;
+    if (panel.dataset.uploadSeen && panel.dataset.uploadSeen !== seen) {
+      loadUploadPreview(panel);
+    }
+    panel.dataset.uploadSeen = seen;
     if (s.total_files > 0) {
       set("upload_progress",
         `${s.completed_files} / ${s.total_files}` +
@@ -445,6 +465,25 @@
         loadUploadPreview(panel);
       });
     });
+    // The preview is redrawn all the time, so listen on the list itself.
+    document.querySelectorAll('[data-field="upload_preview"]').forEach((list) => {
+      list.addEventListener("click", async (ev) => {
+        const btn = ev.target.closest('[data-action="upload-again"]');
+        if (!btn) return;
+        const panel = btn.closest(".tabpanel");
+        btn.disabled = true;
+        const res = await fetch(`/api/upload-again/${panel.dataset.discipline}`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            file: btn.dataset.file, again: btn.dataset.again === "true",
+          }),
+        });
+        if (!res.ok) console.warn("upload-again failed", await res.text());
+        loadUploadPreview(panel);
+      });
+    });
     document.querySelectorAll('[data-action="upload"]').forEach((btn) => {
       btn.addEventListener("click", async () => {
         const panel = btn.closest(".tabpanel");
@@ -454,17 +493,22 @@
           // Ask the server again: the fields may have changed since the
           // preview was drawn.
           const preview = await loadUploadPreview(panel);
+          if (preview && preview.total > 0 && !preview.has_work) {
+            alert("Alle Videos sind schon auf YouTube. Es gibt nichts hochzuladen.");
+            return;
+          }
+          const first = preview && preview.files.find((f) => !f.uploaded);
           const warnings = preview
             ? preview.warnings || []
             : ["Die Angaben konnten nicht geprüft werden."];
           if (warnings.length > 0 && !confirm(
             "Vor dem Upload zu YouTube:\n\n" +
             warnings.map((w) => `- ${w}`).join("\n") +
-            (preview && preview.files.length > 0
-              ? `\n\nSo sieht das erste Video aus:\n${preview.files[0].title}\n` +
-                preview.files[0].description
+            (first
+              ? `\n\nSo sieht das erste Video aus:\n${first.title}\n` +
+                first.description
               : "") +
-            "\n\nAusfüllen kannst du das unter «YouTube-Konfiguration». " +
+            "\n\nLeere Felder kannst du unter «YouTube-Konfiguration» ausfüllen. " +
             "Trotzdem hochladen?"
           )) return;
           const res = await fetch(`/api/upload/${discipline}`, {

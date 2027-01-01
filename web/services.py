@@ -17,6 +17,7 @@ from pipeline.config_loader import (
     PipelineConfig,
     save_config,
 )
+from pipeline.merge_ffmpeg import list_finished_videos
 from watcher.pipeline_runner import (
     PipelineRunError,
     run_pipeline,
@@ -34,6 +35,14 @@ from youtube.metadata_builder import (
     new_playlist_title,
     quota_hint,
     upload_warnings,
+)
+from youtube.upload_history import (
+    UploadHistory,
+    UploadHistoryError,
+    load_upload_history,
+    playlist_key,
+    set_upload_again,
+    upload_history_path_for,
 )
 from youtube.upload_status import (
     UploadState,
@@ -61,20 +70,13 @@ def get_status(config: PipelineConfig) -> PipelineStatus:
 
 def list_output_files(config: PipelineConfig) -> List[Dict[str, object]]:
     """List ``output/*.mp4`` files with size and mtime, sorted by name."""
-    output_dir = config.paths.output
-    if not output_dir.is_dir():
-        return []
-    files = sorted(
-        p for p in output_dir.iterdir()
-        if p.is_file() and p.suffix.lower() == ".mp4"
-    )
     return [
         {
             "name": p.name,
             "size_bytes": p.stat().st_size,
             "mtime": p.stat().st_mtime,
         }
-        for p in files
+        for p in list_finished_videos(config.paths.output)
     ]
 
 
@@ -221,13 +223,59 @@ def get_upload_preview(config: PipelineConfig) -> Dict[str, object]:
     files = list_output_files(config)
     file_names = [str(entry["name"]) for entry in files]
     metadata: List[VideoMetadata] = build_upload_batch(config, file_names)
+    warnings: List[str] = []
+    try:
+        history = load_upload_history(upload_history_path_for(config))
+    except UploadHistoryError as exc:
+        history = UploadHistory()
+        warnings.append(str(exc))
+
+    rows: List[Dict[str, object]] = []
+    pending = 0
+    unlinked = 0
+    for meta, entry in zip(metadata, files):
+        row = meta.to_dict()
+        known = history.videos.get(meta.file)
+        row["video_id"] = known.video_id if known else ""
+        row["again"] = bool(known and known.again)
+        row["uploaded"] = history.is_uploaded(
+            meta.file, int(entry["size_bytes"]),  # type: ignore[call-overload]
+        )
+        if row["uploaded"]:
+            assert known is not None
+            # What is on YouTube, not what the templates would say today.
+            row["title"] = known.title or meta.title
+            unlinked += not known.in_playlist
+        else:
+            pending += 1
+            if known is not None:
+                reason = (
+                    "ist schon auf YouTube" if known.again
+                    else "hat sich seit dem letzten Upload geändert"
+                )
+                warnings.append(
+                    f"«{meta.file}» {reason} und wird nochmals hochgeladen. "
+                    f"Das bisherige Video bleibt auf YouTube."
+                )
+        rows.append(row)
+
+    has_work = bool(pending or unlinked)
+    playlist = new_playlist_title(config) if has_work else ""
     return {
-        "files": [m.to_dict() for m in metadata],
-        "quota_hint": quota_hint(len(file_names)),
-        "playlist": new_playlist_title(config) if file_names else "",
-        "warnings": upload_warnings(config) if file_names else [],
+        "files": rows,
+        "quota_hint": quota_hint(pending),
+        "playlist": playlist,
+        "playlist_exists": playlist_key(config, playlist) in history.playlists,
+        "warnings": (upload_warnings(config) if pending else []) + warnings,
         "total": len(file_names),
+        "pending": pending,
+        "has_work": has_work,
     }
+
+
+def mark_upload_again(config: PipelineConfig, filename: str, again: bool) -> bool:
+    """Operator decision to upload a finished video once more (or not)."""
+    return set_upload_again(upload_history_path_for(config), filename, again)
 
 
 def get_upload_status(config: PipelineConfig) -> UploadStatus:
@@ -287,9 +335,26 @@ def compute_upload_throughput(
 
 
 def get_upload_throughput_for(config: PipelineConfig) -> Dict[str, object]:
-    """Live upload throughput for the dashboard, from status + output sizes."""
+    """Live upload throughput for the dashboard, from status + output sizes.
+
+    Videos skipped by the current run do not count.
+    """
     status = get_upload_status(config)
-    total_bytes = sum(int(f["size_bytes"]) for f in list_output_files(config))
+    try:
+        history = load_upload_history(upload_history_path_for(config))
+    except UploadHistoryError:
+        history = UploadHistory()  # the preview reports it, keep the page alive
+
+    def skipped(name: str, size_bytes: int) -> bool:
+        return (
+            history.is_uploaded(name, size_bytes)
+            and history.videos[name].video_id not in status.uploaded_video_ids
+        )
+
+    total_bytes = sum(
+        int(f["size_bytes"]) for f in list_output_files(config)
+        if not skipped(str(f["name"]), int(f["size_bytes"]))
+    )
     return compute_upload_throughput(status, total_bytes)
 
 

@@ -35,6 +35,7 @@ status_*.json
 *.env
 .env*
 !.env.example
+uploaded_videos_*.json
 youtube_token.json
 client_secrets.json
 

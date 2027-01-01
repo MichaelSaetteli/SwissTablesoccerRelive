@@ -8,7 +8,8 @@ Briefing s.6 operations:
   * upload_video       - resumable video insert
   * create_playlist    - one playlist per discipline per tournament
   * add_to_playlist    - link a freshly uploaded video
-  * upload_batch       - orchestrates the three above
+  * upload_batch       - orchestrates the three above, skips videos that
+                         are already on YouTube (see ``upload_history``)
 
 A ``progress_callback`` hook lets the Web-Interface surface per-file
 progress in real time.
@@ -20,12 +21,22 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from pipeline.config_loader import PipelineConfig
+from pipeline.merge_ffmpeg import list_finished_videos
 
 from .metadata_builder import (
     VideoMetadata, build_upload_batch, new_playlist_title, quota_hint,
+)
+from .upload_history import (
+    UploadHistory,
+    load_upload_history,
+    playlist_key,
+    record_in_playlist,
+    record_playlist,
+    record_video,
+    upload_history_path_for,
 )
 from .upload_status import UploadStatusWriter, upload_status_path_for
 
@@ -155,6 +166,11 @@ def create_playlist(
     return response["id"]
 
 
+def playlist_exists(service: Any, playlist_id: str) -> bool:
+    response = service.playlists().list(part="id", id=playlist_id).execute()
+    return bool(response.get("items"))
+
+
 def add_to_playlist(
     service: Any, playlist_id: str, video_id: str,
 ) -> None:
@@ -178,11 +194,15 @@ def _resolve_playlist(
     service: Any,
     config: PipelineConfig,
     writer: UploadStatusWriter,
+    history: UploadHistory,
 ) -> str:
     """Decide whether to use the configured playlist id or create a new one.
 
     Briefing s.5: option "Neu anlegen" or "Bestehende ID". Empty or
     missing -> no playlist (uploads are unlinked but still happen).
+
+    "Neu anlegen" creates the playlist once per tournament and title; a
+    later run continues it unless it was deleted on YouTube.
     """
     yt = config.youtube
     create_new = bool(yt.get("playlist_create_new", False))
@@ -190,7 +210,15 @@ def _resolve_playlist(
 
     if create_new:
         new_title = new_playlist_title(config)
+        key = playlist_key(config, new_title)
+        known_id = history.playlists.get(key, "")
+        if known_id and playlist_exists(service, known_id):
+            writer.append_log(
+                f"Playlist '{new_title}' wird weiter verwendet (id={known_id})"
+            )
+            return known_id
         playlist_id = create_playlist(service, new_title)
+        record_playlist(upload_history_path_for(config), key, playlist_id)
         writer.append_log(f"Playlist '{new_title}' angelegt (id={playlist_id})")
         return playlist_id
 
@@ -202,7 +230,11 @@ def upload_batch(
     config: PipelineConfig,
     writer: Optional[UploadStatusWriter] = None,
 ) -> BatchResult:
-    """Upload every ``output/*.mp4`` for *config*'s discipline.
+    """Upload the videos in ``output/`` that are not on YouTube yet.
+
+    Every finished video is recorded at once, so a run after an abort (or
+    on the next day, when the quota is back) continues with the first
+    missing one.
 
     Files are uploaded sequentially (YouTube quota makes parallelism
     pointless). Per-file progress is reported through *writer*.
@@ -221,16 +253,27 @@ def upload_batch(
         output_dir = config.paths.output
         if not output_dir.is_dir():
             raise UploadError(f"Output dir not found: {output_dir}")
-        files = sorted(
-            p for p in output_dir.iterdir()
-            if p.is_file() and p.suffix.lower() == ".mp4"
-        )
+        files = list_finished_videos(output_dir)
         if not files:
             raise UploadError("No mp4 files in output dir")
 
+        history_path = upload_history_path_for(config)
+        history = load_upload_history(history_path)
+
+        # Number all files, not just the missing ones: {nummer} must not
+        # change between two runs.
         metadata_list: List[VideoMetadata] = build_upload_batch(
             config, [f.name for f in files],
         )
+        pending: List[Tuple[VideoMetadata, Path, int]] = []
+        skipped: List[str] = []
+        for meta, path in zip(metadata_list, files):
+            size_bytes = path.stat().st_size
+            if history.is_uploaded(path.name, size_bytes):
+                skipped.append(path.name)
+            else:
+                pending.append((meta, path, size_bytes))
+        unlinked = [n for n in skipped if not history.videos[n].in_playlist]
 
         if writer is None:
             writer = UploadStatusWriter(
@@ -238,18 +281,37 @@ def upload_batch(
             )
 
         writer.begin(
-            total_files=len(metadata_list),
-            quota_hint=quota_hint(len(metadata_list)),
+            total_files=len(pending),
+            quota_hint=quota_hint(len(pending)),
         )
 
         try:
-            playlist_id = _resolve_playlist(service, config, writer)
+            for name in skipped:
+                writer.append_log(
+                    f"Schon auf YouTube, übersprungen: {name} "
+                    f"(id={history.videos[name].video_id})"
+                )
+            if not pending and not unlinked:
+                writer.append_log("Nichts zu tun: Alle Videos sind auf YouTube.")
+                writer.finish()
+                return BatchResult()
+
+            playlist_id = _resolve_playlist(service, config, writer, history)
             if playlist_id:
                 writer.update(playlist_id=playlist_id)
 
             result = BatchResult(playlist_id=playlist_id)
 
-            for meta, path in zip(metadata_list, files):
+            if playlist_id:
+                for name in unlinked:
+                    video_id = history.videos[name].video_id
+                    add_to_playlist(service, playlist_id, video_id)
+                    record_in_playlist(history_path, name, playlist_id)
+                    writer.append_log(
+                        f"Added {video_id} to playlist {playlist_id}"
+                    )
+
+            for meta, path, size_bytes in pending:
                 writer.begin_file(meta.file)
                 writer.append_log(f"Upload start: {meta.file} -> {meta.title!r}")
 
@@ -260,6 +322,13 @@ def upload_batch(
                     description=meta.description,
                     progress_callback=lambda pct, w=writer: w.update_progress(pct),
                 )
+                # First of all: whatever fails from here on, the next run
+                # must know that this video is on YouTube.
+                record_video(
+                    history_path, meta.file, size_bytes=size_bytes,
+                    video_id=video_id, title=meta.title,
+                    playlist_id=playlist_id,
+                )
                 writer.finish_file(video_id)
                 writer.append_log(f"Upload OK: {meta.file} (id={video_id})")
                 result.uploads.append(UploadOutcome(
@@ -268,6 +337,7 @@ def upload_batch(
 
                 if playlist_id:
                     add_to_playlist(service, playlist_id, video_id)
+                    record_in_playlist(history_path, meta.file, playlist_id)
                     writer.append_log(
                         f"Added {video_id} to playlist {playlist_id}"
                     )
