@@ -22,6 +22,32 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 
 ---
 
+## 2027-01-01 — Upload-Box: zuhause direkt zur NAS, sonst über Tailscale
+
+**Operator-Entscheid:** Im Heimnetz schickt die Box die Videos direkt an die NAS,
+unterwegs weiterhin über Tailscale.
+
+**Anlass, gemessen am 01.01.2027:** je viermal 1 GB von einem PC im WLAN an den
+Relive-Port. Direkt 619 bis 665 Mbit/s, über Tailscale 323 bis 390 Mbit/s. Ob der
+PC oder die NAS bremst, ist offen; mit dem Pi am Kabel nochmals messen.
+
+**Umsetzung (`upload_box/route.py`):**
+* Vor jeder Karte fragt die Box Tailscale mit einem Ping, wo die NAS gerade
+  antwortet. Ist das eine private Adresse und antwortet Relive dort, geht die Karte
+  direkt dorthin, sonst über Tailscale. Einzustellen gibt es nichts.
+* Die bekannte Heimadresse einfach auszuprobieren wurde verworfen: In einer Halle
+  kann dieselbe Adresse einem fremden Gerät gehören, und das bekäme das Passwort.
+  Der Ping weist die NAS mit ihrem Schlüssel nach.
+* Bricht der direkte Weg ab, nimmt die Box zwei Minuten lang Tailscale. Fertige
+  Videos einer Karte werden nicht nochmals geschickt.
+* Die Statusmeldung an Relive geht immer über Tailscale.
+
+**Folge:** Zuhause gehen Passwort und Videos unverschlüsselt durchs Heimnetz, wie
+beim Öffnen von Relive über die Heimadresse. Verworfen: NAS aus dem Internet
+erreichbar machen (offener Port, kaum Nutzen in Hallen mit normalem Internet).
+
+---
+
 ## 2026-12-29 — Aufteilen nach 12 Stunden, nur neue Karten zusammenfügen
 
 **Operator-Entscheid:** Ein Video ist höchstens 12 Stunden lang. Längere Karten

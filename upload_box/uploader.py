@@ -26,6 +26,7 @@ from upload_box.config import BoxConfig, Credentials
 from upload_box.copier import StorageError
 from upload_box.jobs import JOB_VERIFIED, IngestJob, JobStore
 from upload_box.nas_client import NasClient, NasLink, UploadPaused
+from upload_box.route import Route
 from upload_client.api_client import ApiClient, ApiError, AuthError, ManifestRejected
 from upload_client.manifest import CardManifest, build_manifest
 from upload_client.marker import CardMarker
@@ -95,6 +96,7 @@ class Uploader:
         credentials: Credentials,
         storage_ok: Callable[[], bool],
         connect: Optional[Callable[..., ApiClient]] = None,
+        route: Optional[Route] = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._config = config
@@ -102,6 +104,8 @@ class Uploader:
         self._credentials = credentials
         self._storage_ok = storage_ok
         self._connect = connect or NasClient
+        self._route = route or Route(config.server_url)
+        self._url = config.server_url            # in use for the current card
         self._clock = clock
         self._stopping = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -181,6 +185,7 @@ class Uploader:
                 self._offline(job, f"NAS meldet einen Fehler: {exc}")
         except OSError as exc:
             logger.info("NAS unreachable: %s", exc)
+            self._route.failed(self._url)
             self._offline(job, "NAS nicht erreichbar", unreachable=True)
         except Exception as exc:  # noqa: BLE001 - must not stop the others
             logger.exception("%s: unexpected error", job.id)
@@ -211,8 +216,9 @@ class Uploader:
 
     def _process(self, job: IngestJob) -> None:
         """Bring *job* from wherever it is to "released" on the NAS."""
+        self._url = self._route.pick()
         api = self._connect(
-            self._config.server_url,
+            self._url,
             on_bytes=self._count, should_stop=self._stopping.is_set)
         api.login(self._credentials.username, self._credentials.password)
         self.link.set(True, "Verbunden")

@@ -13,10 +13,10 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from upload_box.route import is_relive
 from upload_box.update import BASE, CONFIG, Updater, UpdateError, ask_status, status_url
 
 CREDENTIALS = CONFIG.with_name("credentials.json")
@@ -261,14 +261,6 @@ def connect_tailscale() -> None:
 
 
 # -- 4: Relive -------------------------------------------------------------------
-
-def is_relive(url: str) -> bool:
-    try:
-        with urllib.request.urlopen(f"{url}/login", timeout=6) as response:
-            return b'name="password"' in response.read(20_000)
-    except (OSError, ValueError):
-        return False
-
 
 def find_relive(status: Dict[str, Any]) -> str:
     """Try every device in the Tailscale network for a Relive login page."""

@@ -135,7 +135,7 @@ Die SSD hängt direkt an einem schnellen (blauen) USB-Anschluss des Pi, der Vert
 
 ### Zeitbedarf
 
-Gerechnet mit rund 25 GB pro Karte und 1.2 TB pro Turnier; gemessen ist noch nichts. Das Kopieren von 24 Karten auf die SSD dauert rechnerisch 30 bis 45 Minuten. Der Upload hängt an der Upload-Rate des Anschlusses beim Operator:
+Gerechnet mit rund 25 GB pro Karte und 1.2 TB pro Turnier; mit der Box selbst ist noch nichts gemessen. Das Kopieren von 24 Karten auf die SSD dauert rechnerisch 30 bis 45 Minuten. Der Upload hängt an der Upload-Rate des Anschlusses beim Operator:
 
 | Upload-Rate | Dauer für 1.2 TB |
 | --- | --- |
@@ -143,6 +143,8 @@ Gerechnet mit rund 25 GB pro Karte und 1.2 TB pro Turnier; gemessen ist noch nic
 | 500 Mbit/s | rund 5 Stunden |
 | 100 Mbit/s | gut 1 Tag |
 | 50 Mbit/s | gut 2 Tage |
+
+Tailscale begrenzt das Tempo zusätzlich: Ein PC im WLAN kam am 01.01.2027 über Tailscale auf 323 bis 390 Mbit/s, direkt auf 619 bis 665 Mbit/s. Im Heimnetz der NAS nimmt die Box darum den direkten Weg (Entscheid 01.01.2027). In einer Halle bremst meist deren Internet, nicht Tailscale.
 
 Das Ziel, die Videos innert einer Woche online zu haben, ist in jedem dieser Fälle erreichbar.
 

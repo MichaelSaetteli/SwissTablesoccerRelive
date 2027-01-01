@@ -92,6 +92,10 @@ Rolle beim Einrichten, ihre Anmeldung läuft darum nicht ab.
 * **WLAN:** auf dem Touchscreen unten rechts «WLAN einrichten». Vom Handy aus geht
   das absichtlich nicht. Netze mit Firmen-Anmeldung oder mit einer Anmeldeseite im
   Browser gehen nicht, dafür das Kabel nehmen.
+* **Tempo zuhause:** Hängt die Box im selben Netz wie die NAS, am besten am Kabel,
+  schickt sie die Videos direkt dorthin. Das ist schneller als über Tailscale und
+  geht von selbst. Welchen Weg sie nimmt, steht im Protokoll (erster Befehl unten)
+  als `Way to the NAS: direct` oder `configured address` (über Tailscale).
 * **Von fern hineinschauen** (PC mit Tailscale): `ssh root@sts-upload-box`
 
 | Wozu | Befehl auf der Box |
@@ -106,6 +110,8 @@ Rolle beim Einrichten, ihre Anmeldung läuft darum nicht ab.
 * Die Anmeldung für Relive liegt auf der Box in einer Datei, die nur root lesen
   darf, aber unverschlüsselt. Kommt die Box weg: Passwort von Relive ändern und die
   Box in der Tailscale-Verwaltung entfernen.
+* Zuhause gehen Passwort und Videos unverschlüsselt durchs Heimnetz, wie beim
+  Öffnen von Relive über die Heimadresse. Unterwegs ist alles verschlüsselt.
 * Was auf `main` kommt, läuft innert einer Stunde auf der Box, mit allen Rechten.
 * Wurde die Box von einem anderen Branch eingerichtet (`... | sudo bash -s -- <branch>`),
   folgt sie diesem. Zurück auf `main`: den normalen Befehl nochmals starten.

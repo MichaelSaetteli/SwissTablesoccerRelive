@@ -40,10 +40,13 @@ from upload_box.config import (
     load_credentials,
 )
 from upload_box.nas_client import MultipartFile, NasClient, UploadPaused
+from upload_box.route import Route
 from upload_box.uploader import Uploader, upload_uuid
 from upload_client.api_client import ApiError
 
 DAY = 86400
+HOME = "192.168.1.20"
+PONG = f"pong from nas (100.64.0.1) via {HOME}:41641 in 11ms\n"
 
 
 class Nas:
@@ -92,6 +95,8 @@ class Box:
         self.nas = nas
         self.clock = FakeClock()
         self.client_class = NasClient
+        self.at_home = False
+        self.urls = []  # one per attempt
         self.restart()
 
     def restart(self) -> None:
@@ -101,10 +106,18 @@ class Box:
             self.ingest.store,
             credentials=Credentials(TEST_USER, TEST_PASS),
             storage_ok=lambda: self.ingest.storage_ok,
-            connect=lambda *a, **kw: self.client_class(*a, **kw),
+            connect=self.connect,
+            route=Route(
+                self.nas.url, ping=lambda host: PONG if self.at_home else "",
+                answers=lambda url: True, clock=self.clock),
             clock=self.clock,
         )
         settle(self.ingest)
+
+    def connect(self, url, **kw):
+        self.urls.append(url)
+        # The home address leads to the same server here.
+        return self.client_class(url.replace(HOME, "127.0.0.1"), **kw)
 
     def card(self, medium, label, slot="sda1", files=None):
         root = self.hw.make_card(medium, files)
@@ -183,11 +196,37 @@ def test_network_drop_resumes_with_the_missing_file(box, nas) -> None:
     assert len(nas.files("Einzel", "ET01")) == 2
 
 
+def test_lost_home_network_goes_on_through_tailscale(box, nas) -> None:
+    box.client_class, calls = breaking_client(2, ConnectionError("gone"))
+    box.at_home = True
+    box.card("a", "ET01")
+    home = nas.url.replace("127.0.0.1", HOME)
+    box.uploader.step()
+    box.clock.now += 20
+    box.uploader.step()
+    assert box.urls == [home, nas.url]
+    assert calls == ["0001.MP4", "0002.MP4", "0002.MP4"]  # nothing twice
+    assert box.view("ET01").state == "done"
+    assert nas.files("Einzel", "ET01") == {
+        "0001.MP4": b"a" * 1000, "0002.MP4": b"b" * 2000}
+
+
+def test_back_home_the_rest_goes_directly(box, nas) -> None:
+    box.client_class, calls = breaking_client(2, ConnectionError("gone"))
+    box.card("a", "ET01")
+    box.uploader.step()
+    box.at_home = True
+    box.clock.now += 20
+    box.uploader.step()
+    assert box.urls == [nas.url, nas.url.replace("127.0.0.1", HOME)]
+    assert calls == ["0001.MP4", "0002.MP4", "0002.MP4"]
+    assert box.view("ET01").state == "done"
+
+
 def test_nas_unreachable_from_the_start(box, nas) -> None:
     box.card("a", "ET01")
     nas.close()
-    box.uploader._config = BoxConfig(
-        storage_root=box.hw.ssd, server_url="http://127.0.0.1:9")
+    box.uploader._route = Route("http://127.0.0.1:9", ping=lambda host: "")
     box.uploader.step()
     assert box.uploader.link.ok is False
     assert box.uploader.link.message == "NAS nicht erreichbar"
