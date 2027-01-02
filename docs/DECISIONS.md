@@ -22,6 +22,28 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 
 ---
 
+## 2027-01-02 — Upload-Box: Operator ordnet unklare Karten selbst zu, Statistik pro Tisch
+
+**Operator-Entscheid:** Kennt die Box den Kartennamen nicht oder ist der Tisch auf
+der NAS schon von einer anderen Karte belegt, wählt die Person vor Ort den Tisch
+selbst, am Touchscreen oder am Handy. Dazu eine Statistik pro Tisch in Relive, eine
+kurze Schlussbilanz auf der Box und ein Hinweis bei auffällig wenig Daten.
+
+**Abwägung:** Die Statusseite braucht keine Anmeldung. Wer im gleichen Netz ist,
+kann also eine Karte zuordnen, aber nur eine unklare und nur, bis sie hochgeladen
+ist. Die Box zeigt jede Wahl von Hand an, auch in Relive. Auf YouTube geht weiterhin
+nur, was Michael anklickt. Das WLAN bleibt dem Touchscreen vorbehalten.
+
+**Umsetzung:**
+* `E02` oder `Doppel 7` ergeben einen Vorschlag, den jemand bestätigt. Automatisch
+  übernommen wird nichts, sonst wäre ein Tippfehler eine stille Fehlzuordnung.
+* Auffällig heisst: weniger als halb so viele Daten wie üblich (Median der Disziplin
+  im selben Turnier), ab 4 Karten. Dieselbe Regel für Box und Relive
+  (`upload_staging/card_sizes.py`).
+* Die Statistik liest nur `upload_cards`. Keine Änderung an der Datenbank.
+
+---
+
 ## 2027-01-01 — Upload-Box: zuhause direkt zur NAS, sonst über Tailscale
 
 **Operator-Entscheid:** Im Heimnetz schickt die Box die Videos direkt an die NAS,

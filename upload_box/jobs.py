@@ -19,7 +19,7 @@ import logging
 import os
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -61,6 +61,7 @@ class IngestJob:
     verified_at: Optional[float] = None
     uploaded_at: Optional[float] = None  # accepted and released on the NAS
     files_removed: bool = False          # videos deleted here to make room
+    by_hand: bool = False                # table chosen on the page, not by name
 
     @property
     def upload_files(self) -> List[JobFile]:
@@ -87,13 +88,22 @@ class IngestJob:
     def old_files(self) -> int:
         return sum(1 for f in self.files if f.old)
 
+    @property
+    def assignment(self) -> Optional[CardAssignment]:
+        if self.discipline is None or self.table is None:
+            return None
+        return CardAssignment(self.discipline, self.table)
+
     def assign(self, assignment: Optional[CardAssignment]) -> None:
         self.discipline = assignment.discipline if assignment else None
         self.table = assignment.table if assignment else None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "IngestJob":
-        data = dict(raw)
+        # After going back to an older version there may be fields it does not
+        # know. That must not make it forget the card.
+        known = {f.name for f in fields(cls)}
+        data = {k: v for k, v in raw.items() if k in known}
         data["files"] = [JobFile(**f) for f in data["files"]]
         return cls(**data)
 
@@ -180,6 +190,12 @@ class JobStore:
             job.verified_at = time.time()
             self.save(job)
 
+    def assign_by_hand(self, job: IngestJob, assignment: CardAssignment) -> None:
+        with self._lock:
+            job.assign(assignment)
+            job.by_hand = True
+            self.save(job)
+
     def mark_uploaded(self, job: IngestJob) -> None:
         with self._lock:
             job.uploaded_at = time.time()
@@ -240,7 +256,8 @@ class JobStore:
                     done = {f.identity for f in job.files if f.done}
                     job.files = _job_files(pending, done)
                     job.label = label
-                    job.assign(assignment)
+                    if not job.by_hand:
+                        job.assign(assignment)
                     self.save(job)
                     return job
                 self._supersede(job)

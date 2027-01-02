@@ -103,6 +103,37 @@ main {
   border: 2px dashed var(--line);
 }
 
+/* What the person at the box can solve. Gone as soon as it is solved. */
+.tasks {
+  display: grid;
+  gap: var(--gap);
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.tasks:empty { display: none; }
+.tasks a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 92px;
+  padding: 0 24px;
+  border: 4px solid var(--ink);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: clamp(1.2rem, 4vw, 1.8rem);
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.tasks a:active { background: var(--line); }
+.tasks a:focus-visible { outline: 4px solid var(--yellow); outline-offset: 2px; }
+.tasks b { overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.tasks span { flex: none; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
+
 .bars { display: grid; gap: 16px; }
 .bar-label {
   display: flex;

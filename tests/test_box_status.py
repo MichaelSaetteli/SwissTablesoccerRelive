@@ -147,20 +147,46 @@ def test_unknown_name_may_go_but_is_reported(box) -> None:
     look = box.look()
     assert look["cards"][0]["color"] == "green"
     assert look["headline"]["level"] == "yellow"
-    assert look["headline"]["title"] == "1 Karte nicht hochgeladen"
-    assert "SANDISK32" in look["headline"]["text"]
+    assert look["headline"]["title"] == "Tisch wählen für SANDISK32"
+    assert look["cards"][0]["can_assign"]
     assert "SANDISK32: Name unbekannt" in look["notices"][0]
 
 
 def test_finished_only_when_every_card_is_on_the_nas(box) -> None:
     box.card("ET01", slot="sda1")
-    box.card("E02", slot="sdb1")
+    box.card("ET02", slot="sdb1")
+    [second] = [j for j in box.service.store.all() if j.label == "ET02"]
+    box.uploader._hold(second, _Held("Auf der NAS abgebrochen"))
     assert box.title() == ("green", "Alle Karten dürfen raus")  # ET01 is moving
     box.uploaded("ET01")
     assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+    assert "ET02" in box.look()["headline"]["text"]
     box.pull("sda1")
     box.pull("sdb1")
     assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+
+
+def test_card_without_a_table_keeps_asking_for_two_days() -> None:
+    unclear = job("unclear", 0, table=None)
+    assert current_round([unclear], 30 * HOUR) == [unclear]
+    assert current_round([unclear], 100 * HOUR) == []
+
+
+def test_far_less_data_than_the_others_is_pointed_out(box) -> None:
+    for number, size in enumerate((900, 1000, 1100, 300), 1):
+        box.card(f"ET0{number}", slot=f"sd{number}",
+                 files={"DCIM/1/a.MP4": b"x" * size})
+    [notice] = box.look()["notices"]
+    assert notice.startswith("ET04: nur ")
+
+
+def test_closing_sentence_sums_up_the_round(box) -> None:
+    box.card("ET01")
+    box.uploaded("ET01")
+    assert box.look()["headline"]["text"].endswith("1 Karte, 0.0 GB in 1 min.")
+    assert status_module.size_text(612e9) == "612 GB"
+    assert status_module.size_text(1.24e12) == "1.2 TB"
+    assert status_module.duration_text(4 * HOUR + 600) == "4 h 10 min"
 
 
 def test_held_card_asks_for_help_unless_time_solves_it(box) -> None:
@@ -270,6 +296,9 @@ def test_page_script_uses_only_existing_elements() -> None:
     ids = set(re.findall(r'id="([^"]+)"', (static / "status.html").read_text("utf-8")))
     used = set(re.findall(r'\bel\("([^"]+)"\)', (static / "status.js").read_text("utf-8")))
     assert used <= ids
+    page = set(re.findall(r'id="([^"]+)"', (static / "table.html").read_text("utf-8")))
+    assert set(re.findall(
+        r'\bel\("([^"]+)"\)', (static / "table.js").read_text("utf-8"))) <= page
     assert {"copy-bar", "copy-text", "send-bar", "send-text"} <= ids
 
 

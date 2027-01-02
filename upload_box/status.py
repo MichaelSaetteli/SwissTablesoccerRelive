@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
-from upload_box.jobs import JOB_COPYING, JOB_SUPERSEDED, IngestJob
+from upload_box.jobs import (
+    JOB_COPYING,
+    JOB_SUPERSEDED,
+    JOB_VERIFIED,
+    IngestJob,
+)
+from upload_box.labels import CardAssignment
 from upload_box.nas_client import NasLink
 from upload_box.service import (
     PHASE_COPYING,
@@ -33,6 +39,7 @@ from upload_box.uploader import (
     Uploader,
     UploadView,
 )
+from upload_staging.card_sizes import small_cards
 
 SLOTS = 24
 
@@ -57,6 +64,8 @@ class Card:
     upload: Optional[UploadView]
     # Without the SSD the card may be the only copy left: nothing is safe.
     storage_ok: bool = True
+    # Somebody at the box can solve it by choosing the table.
+    can_assign: bool = False
 
     @property
     def color(self) -> str:
@@ -69,7 +78,10 @@ class Card:
 
     @property
     def name(self) -> str:
-        return self.view.label or "ohne Namen"
+        view = self.view
+        if view.by_hand and view.discipline and view.table:
+            return CardAssignment(view.discipline, view.table).card_name
+        return view.label or "ohne Namen"
 
     @property
     def short(self) -> str:
@@ -92,6 +104,7 @@ class Card:
     def to_dict(self) -> Dict[str, Any]:
         view = self.view
         return {
+            "id": view.card_uuid, "can_assign": self.can_assign,
             "name": self.name, "discipline": view.discipline,
             "table": view.table, "present": view.present,
             "color": self.color, "short": self.short,
@@ -133,7 +146,9 @@ def _busy_until(job: IngestJob, now: float) -> float:
         return job.uploaded_at
     if _uploadable(job):
         return now
-    return job.verified_at or job.created_at
+    # Copied, but nobody has said where it belongs. Ask for a while.
+    since = job.verified_at or job.created_at
+    return now if now - since <= _FORGET_INTERRUPTED else since
 
 
 def _forgotten(job: IngestJob, now: float) -> bool:
@@ -149,6 +164,7 @@ def _uploadable(job: IngestJob) -> bool:
 def headline(
     snapshot: Snapshot, cards: Sequence[Card], *,
     pending: int, moving: int, round_done: bool, link: Optional[NasLink],
+    summary: str = "",
 ) -> Dict[str, str]:
     """The one sentence on the screen. The first thing that applies wins.
 
@@ -182,6 +198,14 @@ def headline(
         return _say(YELLOW, "Karten werden kopiert",
                     "Bitte noch keine Karte herausziehen.")
 
+    unclear = [c for c in cards if c.can_assign]
+    if unclear:
+        count = f"für {unclear[0].name}" if len(unclear) == 1 \
+            else f"für {len(unclear)} Karten"
+        return _say(YELLOW, f"Tisch wählen {count}",
+                    "Zu welchem Tisch gehört diese Karte? Unten antippen."
+                    if len(unclear) == 1 else
+                    "Zu welchen Tischen gehören diese Karten? Unten antippen.")
     if pending and link is not None and link.ok is False:
         text = ("Netzwerkkabel zum Router prüfen. Die Videos sind sicher "
                 "auf der Box." if link.unreachable else
@@ -201,9 +225,9 @@ def headline(
                     "Box eingesteckt lassen und Michael melden: "
                     f"{', '.join(c.name for c in stuck)}.")
     if round_done:
-        return _say(GREEN, "Alles fertig",
-                    "Karten und Box dürfen ausgesteckt werden." if present
-                    else "Die Box darf ausgesteckt werden.")
+        text = ("Karten und Box dürfen ausgesteckt werden." if present
+                else "Die Box darf ausgesteckt werden.")
+        return _say(GREEN, "Alles fertig", f"{text} {summary}".strip())
     if present:
         return _say(GREEN, "Alle Karten dürfen raus", "")
     return _say(IDLE, "Karten einstecken",
@@ -214,8 +238,53 @@ def _say(level: str, title: str, text: str) -> Dict[str, str]:
     return {"level": level, "title": title, "text": text}
 
 
-def notices(cards: Sequence[Card], *, upload_enabled: bool) -> List[str]:
-    """Things that need Michael rather than the operator."""
+def size_text(count: float) -> str:
+    """1.5 GB, 25 GB, 1.2 TB"""
+    if count >= 999.5e9:
+        return f"{count / 1e12:.1f} TB"
+    return f"{count / 1e9:.0f} GB" if count >= 9.95e9 else f"{count / 1e9:.1f} GB"
+
+
+def duration_text(seconds: float) -> str:
+    minutes = max(1, round(seconds / 60))
+    if minutes < 60:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60} min" if minutes % 60 \
+        else f"{minutes // 60} h"
+
+
+def round_summary(jobs: Sequence[IngestJob]) -> str:
+    """One closing sentence, from the first card found to the last upload."""
+    done = [j.uploaded_at for j in jobs if j.uploaded_at is not None]
+    if not done:
+        return ""
+    cards = len({j.card_uuid for j in jobs})
+    size = sum(f.size for j in jobs for f in j.upload_files)
+    took = max(done) - min(j.created_at for j in jobs)
+    return (f"{'1 Karte' if cards == 1 else f'{cards} Karten'}, "
+            f"{size_text(size)} in {duration_text(took)}.")
+
+
+def small_card_sizes(jobs: Sequence[IngestJob]) -> Dict[str, Tuple[int, int]]:
+    """Per card uuid: own and usual size, for cards with far less data."""
+    sizes: Dict[str, Dict[str, int]] = {}
+    for job in jobs:
+        if job.state == JOB_VERIFIED and job.discipline is not None:
+            of_kind = sizes.setdefault(job.discipline, {})
+            of_kind[job.card_uuid] = of_kind.get(job.card_uuid, 0) + sum(
+                f.size for f in job.upload_files)
+    return {
+        uuid: (of_kind[uuid], usual)
+        for of_kind in sizes.values()
+        for uuid, usual in small_cards(of_kind).items()
+    }
+
+
+def notices(
+    cards: Sequence[Card], *, upload_enabled: bool,
+    small: Optional[Dict[str, Tuple[int, int]]] = None,
+) -> List[str]:
+    """What deserves a look beside the one sentence at the top."""
     out: List[str] = []
     if not upload_enabled:
         out.append("Kein Server eingerichtet: Die Box kopiert nur.")
@@ -223,10 +292,21 @@ def notices(cards: Sequence[Card], *, upload_enabled: bool) -> List[str]:
         view = card.view
         if view.needs_assignment and view.phase != PHASE_EMPTY:
             out.append(
+                f"{card.name}: Name unbekannt. Hochgeladen wird erst, wenn "
+                "der Tisch gewählt ist." if card.can_assign else
                 f"{card.name}: Name unbekannt. Die Videos werden kopiert, "
-                f"aber nicht hochgeladen.")
+                "aber nicht hochgeladen.")
         elif card.upload is not None and card.upload.state == UPLOAD_HELD:
             out.append(f"{card.name}: {card.upload.message}")
+        if view.by_hand:
+            out.append(f"{card.name}: Tisch von Hand gewählt, die Karte heisst "
+                       f"«{view.label or 'ohne Namen'}».")
+        if small and view.card_uuid in small:
+            own, usual = small[view.card_uuid]
+            out.append(
+                f"{card.name}: nur {size_text(own)}, üblich sind "
+                f"{size_text(usual)}. Bitte nachsehen, ob die Kamera bis zum "
+                "Schluss aufgenommen hat.")
         if "Platz" in view.message:
             out.append(f"{card.name}: {view.message}")
     return out
@@ -281,9 +361,11 @@ class StatusBoard:
                 pending=len(views),
                 moving=sum(1 for v in views if v and not v.needs_help),
                 round_done=bool(wanted) and all(
-                    j.uploaded_at is not None for j in wanted)),
+                    j.uploaded_at is not None for j in wanted),
+                summary=round_summary(wanted)),
             "notices": notices(
-                cards, upload_enabled=self._uploader is not None),
+                cards, upload_enabled=self._uploader is not None,
+                small=small_card_sizes(batch)),
             "slots": SLOTS,
             "cards": [c.to_dict() for c in cards],
             "progress": progress,
@@ -308,7 +390,10 @@ class StatusBoard:
             by_card.setdefault(job.card_uuid, []).append(job)
         return [
             Card(view, self._upload_of(by_card.get(view.card_uuid, [])),
-                 snapshot.storage_ok)
+                 snapshot.storage_ok,
+                 self._uploader is not None and any(
+                     map(self._uploader.can_assign,
+                         by_card.get(view.card_uuid, []))))
             for view in snapshot.cards
             if view.present or view.card_uuid in in_round
         ]

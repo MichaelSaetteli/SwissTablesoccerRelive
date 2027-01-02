@@ -68,6 +68,7 @@ class CardView:
     done_bytes: int = 0
     total_bytes: int = 0
     old_files: int = 0          # copied, but from an older recording session
+    by_hand: bool = False       # table chosen on the page, not by the name
 
     @property
     def safe_to_remove(self) -> bool:
@@ -394,7 +395,9 @@ class IngestService:
     @staticmethod
     def _view_slot(slot: _Slot, job: Optional[IngestJob]) -> CardView:
         job = slot.job or job
-        target = parse_card_label(slot.card.label)
+        by_hand = job is not None and job.by_hand
+        target = job.assignment if job is not None and by_hand \
+            else parse_card_label(slot.card.label)
         finished = slot.phase == PHASE_SAFE
         return CardView(
             card_uuid=slot.card_uuid, label=slot.card.label,
@@ -409,6 +412,7 @@ class IngestService:
                 else min(slot.copied, job.total_bytes)),
             total_bytes=job.total_bytes if job else 0,
             old_files=job.old_files if job else 0,
+            by_hand=by_hand,
         )
 
 
@@ -423,5 +427,5 @@ def _view_absent(job: IngestJob) -> CardView:
             else "Fertig kopiert"),
         done_files=job.done_files, total_files=len(job.files),
         done_bytes=job.done_bytes, total_bytes=job.total_bytes,
-        old_files=job.old_files,
+        old_files=job.old_files, by_hand=job.by_hand,
     )

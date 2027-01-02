@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tisch wählen</title>
+  <link rel="stylesheet" href="/static/status.css">
+  <link rel="stylesheet" href="/static/wifi.css">
+  <link rel="stylesheet" href="/static/table.css">
+</head>
+<body>
+  <header class="signal" id="signal" data-level="idle" role="status">
+    <h1 id="title">Einen Moment</h1>
+    <p id="text"></p>
+  </header>
+
+  <main>
+    <div class="kinds" id="kinds" hidden>
+      <button type="button" data-discipline="Einzel">Einzel</button>
+      <button type="button" data-discipline="Doppel">Doppel</button>
+    </div>
+
+    <div id="tables" hidden>
+      <div class="numbers" id="numbers"></div>
+      <button class="more" id="more" type="button"></button>
+    </div>
+
+    <div class="confirm" id="confirm" hidden>
+      <button class="go" id="yes" type="button">Ja, stimmt</button>
+      <button id="no" type="button">Nein, anderer Tisch</button>
+    </div>
+  </main>
+
+  <footer>
+    <button id="back" type="button">Zurück</button>
+  </footer>
+  <script src="/static/table.js"></script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import signal
 import sys
 from pathlib import Path
 
+from upload_box.assign import Assigner
 from upload_box.config import ConfigError, load_config, load_credentials
 from upload_box.reporter import Reporter
 from upload_box.service import IngestService
@@ -56,7 +57,10 @@ def main() -> int:
     if config.web_port:
         try:
             helpers.append(WebServer(
-                create_app(board.document, Wifi()), "0.0.0.0", config.web_port))
+                create_app(
+                    board.document, Wifi(),
+                    Assigner(service.store, uploader) if uploader else None),
+                "0.0.0.0", config.web_port))
         except OSError as exc:
             # Copying matters more than the page.
             logging.error("No status page on port %d: %s", config.web_port, exc)

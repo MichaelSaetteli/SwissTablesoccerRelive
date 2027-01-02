@@ -1,8 +1,9 @@
 """The box's own web page: full screen on the touch display, or on a phone.
 
 No login: it shows table names and progress, nothing else, and only to
-somebody in the same network as the box. The one thing that can be changed,
-the WLAN, is reserved for the touch display itself.
+somebody in the same network as the box. Two things can be changed: the
+table of a card the box cannot place (also from a phone, Michael's decision
+of 2027-01-02), and the WLAN (only on the touch display itself).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Any, Callable, Dict, Optional
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+from upload_box.assign import Assigner, AssignError
 from upload_box.wifi import Wifi, WifiError
 
 logger = logging.getLogger("upload_box.web")
@@ -41,6 +43,7 @@ def is_own_screen() -> bool:
 
 def create_app(
     document: Callable[[], Dict[str, Any]], wifi: Optional[Wifi] = None,
+    assigner: Optional[Assigner] = None,
 ) -> Flask:
     app = Flask(__name__, static_folder=str(_STATIC), static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
@@ -58,6 +61,32 @@ def create_app(
             "address": own_address() if own else "",
             "wifi_setup": own and wifi is not None,
         })
+
+    @app.get("/tisch")
+    def table_page() -> Response:
+        return send_from_directory(_STATIC, "table.html")
+
+    @app.route("/api/assign", methods=["GET", "POST"])
+    def assign_api():
+        if assigner is None:
+            return jsonify({"error": "Diese Box lädt nichts hoch."}), 403
+        try:
+            if request.method == "GET":
+                return jsonify(assigner.describe(request.args.get("card", "")))
+            # Only real JSON: a foreign web page cannot send that here
+            # without the browser asking this box first.
+            wanted = request.get_json(silent=True)
+            if not isinstance(wanted, dict):
+                return jsonify({"error": "Ungültige Anfrage."}), 400
+            assigner.assign(
+                str(wanted.get("card", "")),
+                wanted.get("discipline"), wanted.get("number"))
+            return jsonify({"ok": True})
+        except AssignError as exc:
+            return jsonify({"error": str(exc)}), 409
+        except OSError:
+            logger.exception("Assignment not stored")
+            return jsonify({"error": "SSD nicht beschreibbar."}), 503
 
     @app.get("/wlan")
     def wifi_page() -> Response:

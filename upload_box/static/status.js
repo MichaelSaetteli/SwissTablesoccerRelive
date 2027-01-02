@@ -52,6 +52,26 @@
       ...cards.map(slot), ...Array.from({ length: empty }, () => slot(null)));
   }
 
+  function showTasks(cards) {
+    const open = cards.filter((c) => c.can_assign);
+    // Only on a change: a button replaced under the finger swallows the tap.
+    const key = JSON.stringify(open.map((c) => [c.id, c.name]));
+    if (el("tasks").dataset.key === key) return;
+    el("tasks").dataset.key = key;
+    el("tasks").replaceChildren(...open.map((card) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = `/tisch?card=${encodeURIComponent(card.id)}`;
+      const name = document.createElement("b");
+      name.textContent = card.name;
+      const action = document.createElement("span");
+      action.textContent = "Tisch wählen";
+      link.append(name, action);
+      item.append(link);
+      return item;
+    }));
+  }
+
   function showBar(id, done, total, text) {
     const percent = total > 0 ? Math.min(100, (100 * done) / total) : 0;
     el(`${id}-bar`).value = percent;
@@ -78,6 +98,7 @@
     if (version !== null && version !== data.version) window.location.reload();
     version = data.version;
     setSignal(data.headline.level, data.headline.title, data.headline.text);
+    showTasks(data.cards);
     showCards(data);
     showProgress(data.progress);
     showNotices(data.notices);
@@ -102,6 +123,7 @@
         setSignal("red", "Box antwortet nicht",
           "Karten stecken lassen. Dauert es länger als zwei Minuten: Box aus- und wieder einstecken.");
         el("slots").replaceChildren();
+        showTasks([]);
       }
     }
     setTimeout(poll, POLL_MS);

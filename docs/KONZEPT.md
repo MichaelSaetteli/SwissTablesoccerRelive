@@ -127,8 +127,8 @@ Die SSD hängt direkt an einem schnellen (blauen) USB-Anschluss des Pi, der Vert
 ### Regeln
 
 - **Zustand statt Reihenfolge.** Die Box prüft laufend, welche Karten stecken, ob Netz da ist und was offen ist. Sie verkraftet Karten vor oder nach dem Einschalten, einzeln oder alle zusammen, zu früh gezogene und doppelt eingesteckte Karten, spät eingestecktes Netzwerk und Stromausfall. Nach jedem Unterbruch macht sie dort weiter, wo sie war.
-- **Der Kartenname gilt.** Die Box fragt nicht nach Disziplin oder Tisch. Eine falsche Zuordnung korrigiert Michael in der Weboberfläche, bevor das Video auf YouTube geht.
-- **Unbekannte Karten gehen nicht verloren.** Eine Karte ohne passenden Namen wird auf die SSD kopiert, aber nicht automatisch hochgeladen, sondern zur Zuordnung gemeldet.
+- **Der Kartenname gilt.** Stimmt er, fragt die Box nicht nach Disziplin oder Tisch. Kennt sie ihn nicht oder liegt für den Tisch schon eine andere Karte auf der NAS, lässt sie den Operator den Tisch wählen (Entscheid vom 02.01.2027). Eine falsche Zuordnung korrigiert Michael in der Weboberfläche, bevor das Video auf YouTube geht.
+- **Unbekannte Karten gehen nicht verloren.** Eine Karte ohne passenden Namen wird auf die SSD kopiert und erst hochgeladen, wenn jemand am Touchscreen oder am Handy den Tisch gewählt hat.
 - **Eine Oberfläche für alle.** Die Box hat eine Statusseite als Webseite. Der Touchscreen zeigt sie im Vollbild, dieselbe Seite ist übers Handy erreichbar, und die Box meldet ihren Stand an den Server.
 - **Kabel zuerst.** Standard ist das Netzwerkkabel am Router. WLAN lässt sich über den Touchscreen einrichten.
 - **Bestehendes übernehmen.** Auf der Box läuft Linux. Kartenerkennung, Wiederaufnahme nach Unterbruch und Upload stammen aus dem Kern des Windows-Programms. Die Upload-Schnittstelle der NAS bleibt unverändert.

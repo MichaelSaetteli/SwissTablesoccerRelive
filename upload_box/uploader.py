@@ -20,11 +20,17 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from upload_box.config import BoxConfig, Credentials
 from upload_box.copier import StorageError
-from upload_box.jobs import JOB_VERIFIED, IngestJob, JobStore
+from upload_box.jobs import (
+    JOB_SUPERSEDED,
+    JOB_VERIFIED,
+    IngestJob,
+    JobStore,
+)
+from upload_box.labels import CardAssignment
 from upload_box.nas_client import NasClient, NasLink, UploadPaused
 from upload_box.route import Route
 from upload_client.api_client import ApiClient, ApiError, AuthError, ManifestRejected
@@ -62,11 +68,12 @@ class _Held(Exception):
 
     def __init__(
         self, message: str, seconds: float = _HELD_SECONDS,
-        *, needs_help: bool = True,
+        *, needs_help: bool = True, table_taken: bool = False,
     ) -> None:
         super().__init__(message)
         self.seconds = seconds
         self.needs_help = needs_help
+        self.table_taken = table_taken
 
 
 @dataclass(frozen=True)
@@ -288,7 +295,7 @@ class Uploader:
                     and row["state"] in _OCCUPYING):
                 raise _Held(
                     f"Für {job.discipline}, Tisch {int(job.table[2:])} ist "
-                    f"schon eine andere Karte auf der NAS")
+                    f"schon eine andere Karte auf der NAS", table_taken=True)
 
     def _manifest(self, job: IngestJob) -> CardManifest:
         """What to send: the job's files without old recordings."""
@@ -365,6 +372,38 @@ class Uploader:
 
     def _count(self, sent: int) -> None:
         self._sent += sent
+
+    # -- table chosen by hand ------------------------------------------------
+
+    def can_assign(self, job: IngestJob) -> bool:
+        """True if somebody at the box can solve this by naming the table."""
+        if (job.state == JOB_SUPERSEDED or job.uploaded_at is not None
+                or not job.upload_files):
+            return False
+        if job.needs_assignment:
+            return True
+        held = self._held.get(job.id)
+        # New recordings on a card that was uploaded before collide with the
+        # card itself. Its table is right, so choosing another would be wrong.
+        return held is not None and held.table_taken and not any(
+            other.card_uuid == job.card_uuid and other.uploaded_at is not None
+            and other.assignment == job.assignment
+            for other in self._store.all())
+
+    def assign(
+        self, jobs: Sequence[IngestJob], assignment: CardAssignment,
+    ) -> bool:
+        """Store the choice and try at once. False while a job is in use."""
+        with self._lock:
+            if any(job.id == self._current for job in jobs):
+                return False
+            for job in jobs:
+                self._store.assign_by_hand(job, assignment)
+                self._held.pop(job.id, None)
+                self._not_before.pop(job.id, None)
+                logger.info("%s: assigned by hand to %s, %s",
+                            job.id, assignment.discipline, assignment.table)
+        return True
 
     # -- read model --------------------------------------------------------
 
