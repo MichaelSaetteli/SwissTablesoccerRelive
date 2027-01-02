@@ -257,7 +257,7 @@ progress[data-field] {
   margin: 0.4rem 0 0.75rem;
 }
 
-.history-table, .tournaments-table, .archives-table, .box-table {
+.history-table, .tournaments-table, .archives-table, .box-table, .stats-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
@@ -265,13 +265,14 @@ progress[data-field] {
 .history-table th, .history-table td,
 .tournaments-table th, .tournaments-table td,
 .archives-table th, .archives-table td,
-.box-table th, .box-table td {
+.box-table th, .box-table td,
+.stats-table th, .stats-table td {
   text-align: left;
   padding: 0.4rem 0.5rem;
   border-bottom: 1px solid var(--border);
 }
 .history-table th, .tournaments-table th, .archives-table th,
-.box-table th {
+.box-table th, .stats-table th {
   background: #f0f3f8;
   font-weight: 600;
 }
@@ -296,6 +297,16 @@ progress[data-field] {
   padding: 0.5rem 0.75rem 0.5rem 1.75rem;
 }
 .box-table .box-red { color: var(--error); font-weight: 600; }
+
+.stats-choice { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-bottom: 0.75rem; }
+.stats-choice select { max-width: 100%; }
+.table-scroll { overflow-x: auto; }
+.stats-table { font-variant-numeric: tabular-nums; }
+.stats-table th, .stats-table td { white-space: nowrap; }
+.stats-table th + th, .stats-table td + td { text-align: right; }
+.stats-table tfoot td { border-top: 2px solid var(--border); font-weight: 600; }
+.stats-table .stats-small { color: var(--error); font-weight: 600; }
+.stats-table .stats-change { color: var(--muted); font-weight: 400; }
 
 .volumes-list { list-style: none; padding: 0; }
 .volumes-list li {

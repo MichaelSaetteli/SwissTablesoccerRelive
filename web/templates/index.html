@@ -309,6 +309,42 @@
         <tbody></tbody>
       </table>
     </section>
+
+    <section class="card stats-card" data-field="stats">
+      <h2>Statistik pro Tisch</h2>
+      <p class="hint">
+        Eine Karte entspricht einem Tisch. Die Dauer reicht vom Start des
+        Uploads bis zur bestandenen Prüfung auf der NAS, Unterbrüche zählen mit.
+      </p>
+      <div class="stats-choice">
+        <label>Disziplin
+          <select data-field="stats_discipline">
+            {% for d in disciplines if d.available %}
+              <option value="{{ d.name }}">{{ d.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Turnier
+          <select data-field="stats_tournament"></select>
+        </label>
+      </div>
+      <p data-field="stats_empty" hidden></p>
+      <ul class="box-notices" data-field="stats_notices"></ul>
+      <div class="table-scroll" data-field="stats_result" hidden>
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th>Tisch</th><th>Daten</th><th>Videos</th>
+              <th>Upload-Dauer</th><th>Tempo</th>
+              <th data-field="stats_previous">Letztes Turnier</th>
+              <th>Schnitt früher</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+      </div>
+    </section>
   </article>
 
   <!-- ===== Top-level tab: System ===== -->

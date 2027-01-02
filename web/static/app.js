@@ -706,6 +706,7 @@
     bindTournamentForms();
     bindArchiveForms();
     loadTournaments();
+    bindStats();
     pollStorage();
     setInterval(pollStorage, 10000);
     loadArchives();
@@ -934,6 +935,97 @@
         });
       });
     } catch (e) { console.warn("tournaments load failed", e); }
+  }
+
+  // ----- Statistics per table ---------------------------------------------
+  function bindStats() {
+    const root = document.querySelector('[data-field="stats"]');
+    if (!root) return;
+    const field = (name) => root.querySelector(`[data-field="${name}"]`);
+    const discipline = field("stats_discipline");
+    const tournament = field("stats_tournament");
+    let latest = 0;
+
+    async function load(id) {
+      if (!discipline.value) return;
+      const mine = ++latest;
+      const query = id ? `?tournament_id=${encodeURIComponent(id)}` : "";
+      try {
+        const res = await fetch(
+          `/api/upload-stats/${discipline.value}${query}`,
+          { credentials: "same-origin" });
+        // A slow answer to an earlier choice must not replace this one.
+        if (res.ok && mine === latest) renderStats(field, await res.json());
+      } catch (e) { console.warn("stats load failed", e); }
+    }
+
+    discipline.addEventListener("change", () => load());
+    tournament.addEventListener("change", () => load(tournament.value));
+    document.querySelectorAll('.tab[data-tab="Turniere"]').forEach((tab) =>
+      tab.addEventListener("click", () => load(tournament.value)));
+    load();
+  }
+
+  function renderStats(field, data) {
+    const number = (table) => parseInt(table.slice(2), 10);
+    // Counted like on the box and like the size printed on an SD card, so the
+    // sums match. fmtBytes (1024) would show about 7 % less.
+    const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
+    const empty = data.rows.length === 0;
+    field("stats_tournament").replaceChildren(...data.tournaments.map((t) => {
+      const day = new Date(t.started_at).toLocaleDateString("de-CH");
+      return new Option(`${t.name} (${day})`, t.id, false, t.id === data.selected);
+    }));
+    field("stats_tournament").disabled = data.tournaments.length === 0;
+    field("stats_result").hidden = empty;
+    field("stats_empty").hidden = !empty;
+    field("stats_empty").textContent = data.tournaments.length
+      ? "Für dieses Turnier gibt es keine hochgeladenen Karten."
+      : "Noch keine hochgeladenen Karten in dieser Disziplin.";
+    field("stats_previous").textContent = data.previous_name
+      ? `Davor: ${data.previous_name}` : "Letztes Turnier";
+    field("stats_notices").replaceChildren(...data.rows
+      .filter((row) => row.usual_bytes).map((row) => {
+        const item = document.createElement("li");
+        item.textContent = `Tisch ${number(row.table)}: nur ${gigabytes(row.bytes)}, ` +
+          `üblich sind ${gigabytes(row.usual_bytes)}. Aufnahme vollständig?`;
+        return item;
+      }));
+
+    const line = (title, row) => {
+      const tr = document.createElement("tr");
+      const cell = (text, className) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (className) td.className = className;
+        tr.append(td);
+        return td;
+      };
+      const compared = (past) => {
+        const td = cell(past ? gigabytes(past) : "--");
+        if (!past) return;
+        const change = Math.round((100 * (row.bytes - past)) / past);
+        const span = document.createElement("span");
+        span.className = "stats-change";
+        span.textContent = ` (${change > 0 ? "+" : ""}${change} %)`;
+        span.title = "Dieses Turnier im Vergleich dazu";
+        td.append(span);
+      };
+      cell(title);
+      cell(gigabytes(row.bytes), row.usual_bytes ? "stats-small" : "");
+      cell(String(row.files));
+      cell(row.seconds ? fmtDuration(row.seconds) : "--");
+      cell(row.seconds
+        ? `${Math.round((row.bytes * 8) / row.seconds / 1e6)} Mbit/s` : "--");
+      compared(row.previous_bytes);
+      compared(row.average_bytes);
+      return tr;
+    };
+    const table = field("stats_result");
+    table.querySelector("tbody").replaceChildren(
+      ...data.rows.map((row) => line(String(number(row.table)), row)));
+    table.querySelector("tfoot").replaceChildren(
+      ...(empty ? [] : [line("Alle", data.total)]));
   }
 
   // ----- Archive flow -----------------------------------------------------

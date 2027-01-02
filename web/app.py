@@ -526,6 +526,22 @@ def _conn_for_uploads():
     return None
 
 
+# ---- Upload statistics per table ----
+
+@api_bp.route("/upload-stats/<discipline>")
+@login_required
+def api_upload_stats(discipline: str):
+    """One tournament's cards next to earlier ones; default: the latest."""
+    if _get_config_or_404(discipline) is None:
+        return jsonify({"error": "unknown discipline"}), 404
+    conn = _conn_for_uploads()
+    if conn is None:
+        return jsonify({"error": "no discipline configured"}), 503
+    from db.upload_stats import table_stats
+    return jsonify(table_stats(
+        conn, discipline, request.args.get("tournament_id", type=int)))
+
+
 # ---- Upload box: its status report ----
 
 def _box_status_dir() -> Optional[Path]:
