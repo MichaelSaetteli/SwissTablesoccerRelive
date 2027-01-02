@@ -460,6 +460,27 @@ def api_upload_preview(discipline: str):
     return jsonify(services.get_upload_preview(config))
 
 
+@api_bp.route("/upload-again/<discipline>", methods=["POST"])
+@login_required
+def api_upload_again(discipline: str):
+    """Mark an uploaded video for another upload; it starts nothing."""
+    config = _get_config_or_404(discipline)
+    if config is None:
+        return jsonify({"error": "unknown discipline"}), 404
+    payload = request.get_json(silent=True) or {}
+    filename = payload.get("file")
+    again = payload.get("again")
+    if not isinstance(filename, str) or not isinstance(again, bool):
+        return jsonify({"error": "file and again are required"}), 400
+    try:
+        found = services.mark_upload_again(config, filename, again)
+    except services.UploadHistoryError as exc:
+        return jsonify({"error": str(exc)}), 409
+    if not found:
+        return jsonify({"error": "video was never uploaded"}), 404
+    return jsonify(services.get_upload_preview(config))
+
+
 @api_bp.route("/upload/<discipline>", methods=["POST"])
 @login_required
 def api_upload(discipline: str):

@@ -84,6 +84,22 @@ def write_concat_list(folder: Path, files: Sequence[Path]) -> Path:
     return list_path
 
 
+def list_finished_videos(output_dir: Path) -> List[Path]:
+    """Finished ``*.mp4`` in *output_dir*, sorted by name.
+
+    Leaves out the hidden ``.<name>.partial.mp4`` of a merge that is still
+    running: it must never be offered for download or uploaded (INV-4).
+    """
+    if not output_dir.is_dir():
+        return []
+    return sorted(
+        p for p in output_dir.iterdir()
+        if p.is_file()
+        and p.suffix.lower() == ".mp4"
+        and not p.name.startswith(".")
+    )
+
+
 def build_ffmpeg_command(concat_list: Path, output: Path) -> List[str]:
     """Build the ffmpeg argv for stream-copy concat."""
     return [

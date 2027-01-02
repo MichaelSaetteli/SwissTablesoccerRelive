@@ -5,7 +5,7 @@ dem Löschen), samt Upload-Box aus `main`.
 
 ## Ergebnis
 
-Insgesamt **737 Tests**, davon 5 End-to-End-Tests mit echtem FFmpeg.
+Insgesamt **759 Tests**, davon 5 End-to-End-Tests mit echtem FFmpeg.
 
 | Umgebung | Ergebnis |
 |---|---|
@@ -59,8 +59,8 @@ Ohne Bildschirm zusätzlich `QT_QPA_PLATFORM=offscreen` setzen.
 | `pipeline/`: Config samt INV-1, Verschieben, Aufteilen, Umbenennen, Zusammenfügen | `test_config_loader`, `test_save_config`, `test_movefiles`, `test_organize_folders`, `test_rename_mp4`, `test_merge_ffmpeg` | 61 |
 | `watcher/`: Runner, Neustart, Steuerung, Schätzung, Speicherplatz, Speedtest | `test_pipeline_runner`, `test_restart_flow`, `test_folder_watcher`, `test_status`, `test_control`, `test_storage_watcher`, `test_speedtest`, `test_estimates`, `test_estimate_service` | 73 |
 | `archive/`: Archiv samt Originalen, Auslagerung, Aufbewahrungsfrist | `test_archiver`, `test_archive_service`, `test_tiering`, `test_tiering_scheduler`, `test_tiering_service` | 64 |
-| `web/` und `db/` | `test_web_app`, `test_dashboard_api`, `test_m2_api`, `test_app_main`, `test_db`, `test_optimizations`, `test_dockerfile` | 92 |
-| `youtube/` | `test_metadata_builder`, `test_upload_status`, `test_upload_throughput`, `test_youtube_uploader` | 44 |
+| `web/` und `db/` | `test_web_app`, `test_dashboard_api`, `test_m2_api`, `test_app_main`, `test_db`, `test_optimizations`, `test_dockerfile` | 93 |
+| `youtube/` | `test_metadata_builder`, `test_upload_history`, `test_upload_status`, `test_upload_throughput`, `test_youtube_uploader` | 65 |
 | Karten-Upload, Server (`upload_staging/`) | `test_upload_api`, `test_upload_atomic_handoff`, `test_upload_db`, `test_upload_manifest`, `test_upload_paths`, `test_upload_service` | 59 |
 | Karten-Upload, Client (`upload_client/`) | `test_client_*`, `test_prepare_card` | 161 |
 | Upload-Box (`upload_box/`, `web/box_status.py`) | `test_box_*` | 159 |

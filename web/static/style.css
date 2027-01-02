@@ -209,6 +209,17 @@ legend { font-weight: 600; padding: 0 0.4rem; }
   border-bottom: 1px solid var(--border);
 }
 .upload-preview li:last-child { border-bottom: none; }
+.upload-preview li.uploaded { opacity: 0.75; }
+.link-button, .link-button:hover {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: 0.5rem;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 progress[data-field] {
   height: 1.2rem;

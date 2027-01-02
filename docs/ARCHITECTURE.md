@@ -80,7 +80,7 @@ Danach, von Hand im Tab System: Archivieren auf /volume2 (Kap. 8).
 | `pipeline/` | FFmpeg-Engine (reine I/O + subprocess) | `MoveFiles.py`, `organize_folders.py`, `rename_mp4.py`, `merge_ffmpeg.py`, `config_loader.py`, `status_file.py` |
 | `watcher/` | Folder-Watcher, Orchestrator, Hintergrund-Aufgaben | `folder_watcher.py`, `pipeline_runner.py`, `status.py`, `storage_watcher.py`, `tiering_scheduler.py`, `speedtest.py` |
 | `web/` | Flask Web-Interface | `app.py` (factory + routes), `services.py`, `auth.py`, `templates/`, `static/` |
-| `youtube/` | YouTube Data API integration | `metadata_builder.py`, `oauth_setup.py`, `upload_status.py`, `youtube_uploader.py` |
+| `youtube/` | YouTube Data API integration | `metadata_builder.py`, `oauth_setup.py`, `upload_status.py`, `upload_history.py`, `youtube_uploader.py` |
 | `db/` | SQLite: Turniere, Läufe, Steuerung, Schätzungen, Upload-Karten | `schema.py`, `tournaments.py`, `runs.py`, `control.py`, `estimates.py`, `uploads.py` |
 | `archive/` | Archivierung mit SHA-256-Prüfung, Auslagerung SSD → HDD | `archiver.py`, `tiering.py` |
 | `upload_staging/` | Server-Seite des Karten-Uploads | `paths.py`, `manifest.py`, `atomic_handoff.py`, `service.py` |
@@ -112,7 +112,8 @@ Danach, von Hand im Tab System: Archivieren auf /volume2 (Kap. 8).
 |---|---|---|---|---|
 | GET | `/api/state/<discipline>` | login | 200 `{pipeline, upload, files}` | Combined Status-Poll (UI-Polling alle 3s) |
 | POST | `/api/run/<discipline>` | login | 202 `{status, discipline}` / 409 | Pipeline manuell auslösen |
-| GET | `/api/upload-preview/<discipline>` | login | 200 `{files[], quota_hint, total, playlist, warnings[]}` | Vorschau Titel, Beschreibung und Playlist, Warnung bei leeren Feldern, YouTube-Quota |
+| GET | `/api/upload-preview/<discipline>` | login | 200 `{files[], quota_hint, total, pending, has_work, playlist, playlist_exists, warnings[]}` | Vorschau Titel, Beschreibung und Playlist, schon hochgeladene Videos, Warnungen, YouTube-Quota |
+| POST | `/api/upload-again/<discipline>` | login | 200 Vorschau | Hochgeladenes Video für einen weiteren Upload vormerken `{file, again}`, startet nichts |
 | POST | `/api/upload/<discipline>` | login | 202 `{status, discipline}` / 409 | Upload-Batch starten |
 | GET | `/api/filename-config/<discipline>` | login | 200 `{jahr, sts_nummer, turniername, disziplin, part}` | Aktuelle Konstanten |
 | POST | `/api/filename-config/<discipline>` | login | 200 (aktualisierte Werte) | Konstanten persistieren |
@@ -241,14 +242,25 @@ output/*.mp4
    v  Operator klickt "Upload starten" -> POST /api/upload/<discipline>
    |
    v  youtube_uploader.upload_batch(service, config, writer):
-   v    1. _resolve_playlist  (neu anlegen oder bestehende ID)
-   v    2. fuer jede Datei:
+   v    1. upload_history: schon hochgeladene Videos ueberspringen
+   v    2. _resolve_playlist  (neu anlegen, weiterverwenden oder bestehende ID)
+   v    3. fuer jede fehlende Datei:
    v       - upload_video (resumable, progress_callback)
+   v       - record_video (sofort, vor allem anderen)
    v       - add_to_playlist (falls Playlist gesetzt)
-   v    3. UploadStatusWriter.finish() bzw. fail()
+   v    4. UploadStatusWriter.finish() bzw. fail()
    |
    v  YouTube Data API v3 -> Playlist + Videos (alle privat by default)
 ```
+
+**Überspringen und Weitermachen** (in `youtube.upload_history`): `uploaded_videos_<disziplin>.json` hält fest, welche Videos auf YouTube sind, und überlebt die einzelnen Läufe.
+
+- Ein Video gilt als hochgeladen, wenn **Name und Grösse** stimmen. Wird ein Tisch mit mehr Karten neu zusammengefügt, geht das neue Video hoch, mit Warnung in der Vorschau.
+- Nach einem Abbruch oder am nächsten Tag geht es beim ersten fehlenden Video weiter. Fehlt einem Video nur die Playlist, wird das nachgeholt.
+- «Neu anlegen» erstellt pro Turnier und Titel **eine** Playlist. Spätere Läufe verwenden sie weiter, ausser sie wurde auf YouTube gelöscht.
+- «Nochmals hochladen» in der Vorschau merkt ein Video für einen weiteren Upload vor. Das bisherige bleibt auf YouTube.
+- Ist die Liste nicht lesbar, wird **nichts** hochgeladen. Sie gilt nie stillschweigend als leer.
+- Grenzen: Löscht jemand ein Video auf YouTube oder wechselt der Kanal, weiss die Liste nichts davon, dann hilft «Nochmals hochladen». Bricht die Verbindung genau zwischen dem letzten Byte und der Antwort von YouTube ab, kann ein Video trotzdem doppelt ankommen.
 
 **OAuth-Flow** (in `youtube.oauth_setup`):
 
@@ -280,6 +292,8 @@ SCOPES = [
 │   ├── status_einzel.json
 │   ├── upload_status_doppel.json           UploadStatus (atomar)
 │   ├── upload_status_einzel.json
+│   ├── uploaded_videos_doppel.json         Liste der Videos auf YouTube (nicht löschen)
+│   ├── uploaded_videos_einzel.json
 │   ├── runs.db                             SQLite (Turniere, Läufe, Archive, Upload-Karten)
 │   └── youtube_token.json                  OAuth-Token (NICHT im Git!)
 ├── staging_doppel/                       Zwischenordner des Karten-Uploads

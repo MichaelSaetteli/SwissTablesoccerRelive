@@ -529,3 +529,31 @@ def test_upload_endpoint_disabled_discipline_returns_409(
 def test_upload_endpoint_unknown_discipline_returns_404(client) -> None:
     _login(client)
     assert client.post("/api/upload/Mixed").status_code == 404
+
+
+def test_upload_again_endpoint(app, client) -> None:
+    from youtube.upload_history import record_video, upload_history_path_for
+
+    name = "2026 STS2 T01 Seetal Doppel.mp4"
+    url = "/api/upload-again/Doppel"
+    assert client.post(url, json={"file": name, "again": True}).status_code in (302, 401)
+    _login(client)
+    cfg = app.config["PIPELINE_CONFIGS"]["Doppel"]
+    cfg.paths.output.mkdir(parents=True, exist_ok=True)
+    size = make_mp4(cfg.paths.output, name).stat().st_size
+    assert client.post(url, json={"file": name, "again": True}).status_code == 404
+
+    record_video(
+        upload_history_path_for(cfg), name, size_bytes=size, video_id="v1",
+        title="Alt", playlist_id="",
+    )
+    row = client.get("/api/upload-preview/Doppel").get_json()["files"][0]
+    assert (row["uploaded"], row["video_id"], row["title"]) == (True, "v1", "Alt")
+
+    data = client.post(url, json={"file": name, "again": True}).get_json()
+    assert data["pending"] == 1 and data["files"][0]["again"] is True
+    data = client.post(url, json={"file": name, "again": False}).get_json()
+    assert data["pending"] == 0 and data["has_work"] is False
+
+    assert client.post(url, json={"file": name}).status_code == 400
+    assert client.post("/api/upload-again/Mixed", json={}).status_code == 404
