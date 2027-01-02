@@ -110,3 +110,16 @@ def test_parallel_writes_keep_their_own_rows(
     }
     assert saved, "no thread managed to write"
     assert stored == set(saved)
+
+
+def test_each_thread_has_its_own_connection(tmp_path: Path) -> None:
+    db = db_path_for(tmp_path)
+    mine = open_db(db)
+    assert open_db(db) is mine
+
+    others: List[object] = []
+    thread = threading.Thread(target=lambda: others.append(open_db(db)))
+    thread.start()
+    thread.join(timeout=30)
+    assert len(others) == 1
+    assert others[0] is not mine

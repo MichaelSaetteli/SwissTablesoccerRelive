@@ -1,10 +1,11 @@
 """SQLite schema + connection helper.
 
-One DB per deployment, located alongside the operator's configs. We use
-``check_same_thread=False`` so the Flask request thread, the watcher
-thread and the archive thread can all read/write through the same
-``Connection`` if they want (each call gets its own cursor). SQLite's
-own locking handles concurrent writes correctly for our load.
+One DB per deployment, located alongside the operator's configs. Every
+thread (web requests, watcher, archive, tiering) gets its own
+``Connection`` from ``open_db``. Sharing one is not safe: Python caches
+prepared statements per connection, so two threads running the same SQL
+overwrite each other's parameters and rows, and ``lastrowid`` may belong
+to the other thread. Between connections SQLite's own locking applies.
 
 WAL mode is on so readers never block the writer (typical case: Web-UI
 polling history while a run is in progress).
@@ -17,6 +18,7 @@ import sqlite3
 import sys
 import threading
 from pathlib import Path
+from typing import Dict, Set
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -141,10 +143,16 @@ CREATE INDEX IF NOT EXISTS idx_upload_cards_discipline ON upload_cards(disciplin
 """
 
 
-# A single connection per process is cheaper than reopening - SQLite with
-# WAL serialises writes internally and we are very low-traffic.
-_conn_lock = threading.Lock()
-_connections: dict = {}
+# How long a statement waits while another connection holds the lock. Without
+# WAL a few parallel writers already exceeded Python's default of 5 s.
+BUSY_TIMEOUT_S = 30.0
+
+# Journal mode and schema are set up once per path, by whichever thread comes
+# first. The connections themselves live in the thread that opened them and
+# close when it ends.
+_init_lock = threading.Lock()
+_initialised: Set[str] = set()
+_local = threading.local()
 
 
 def db_path_for(config_dir: Path) -> Path:
@@ -153,25 +161,45 @@ def db_path_for(config_dir: Path) -> Path:
 
 
 def open_db(path: Path) -> sqlite3.Connection:
-    """Return a thread-safe connection to *path*, initialised once per path."""
+    """Return the calling thread's own connection to *path*.
+
+    Repeated calls from one thread return the same connection. Do not hand
+    it to another thread - that one calls ``open_db`` itself (sqlite3 raises
+    ``ProgrammingError`` otherwise).
+    """
     path = Path(path)
     key = str(path.resolve())
-    with _conn_lock:
-        conn = _connections.get(key)
-        if conn is None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(
-                str(path),
-                check_same_thread=False,
-                isolation_level=None,        # autocommit; we use BEGIN/COMMIT explicitly
-                detect_types=sqlite3.PARSE_DECLTYPES,
-            )
-            conn.row_factory = sqlite3.Row
+    connections: Dict[str, sqlite3.Connection] = _local.__dict__.setdefault(
+        "connections", {}
+    )
+    conn = connections.get(key)
+    if conn is None:
+        conn = _connect(path, key)
+        connections[key] = conn
+    return conn
+
+
+def _connect(path: Path, key: str) -> sqlite3.Connection:
+    with _init_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(
+            str(path),
+            timeout=BUSY_TIMEOUT_S,
+            # Autocommit: every statement is its own transaction, and
+            # ``with conn:`` does not open one. Writing several statements
+            # all-or-nothing needs an explicit BEGIN.
+            isolation_level=None,
+            detect_types=sqlite3.PARSE_DECLTYPES,
+        )
+        conn.row_factory = sqlite3.Row
+        if key not in _initialised:
+            # Stored in the DB file, so later connections inherit it.
             _set_journal_mode(conn)
-            conn.execute("PRAGMA synchronous = NORMAL")
-            conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+        if key not in _initialised:
             ensure_schema(conn)
-            _connections[key] = conn
+            _initialised.add(key)
         return conn
 
 
@@ -258,13 +286,14 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 
 def _reset_connections_for_tests() -> None:
-    """Clear the global connection cache without closing the connections.
+    """Forget all connections of all threads without closing them.
 
-    Background daemon threads (e.g. bulk-restart workers) may still hold
-    references and call ``.execute`` after teardown - closing the cache
-    here would race them and raise ``sqlite3.ProgrammingError``. Letting
-    Python's GC reclaim the connection once nothing references it (the
-    tmp_path DB file is deleted with the test) is both safe and silent.
+    Background daemon threads (e.g. bulk-restart workers) may still be using
+    theirs after teardown - closing it here would race them and raise
+    ``sqlite3.ProgrammingError``. Python's GC reclaims each connection once
+    nothing references it.
     """
-    with _conn_lock:
-        _connections.clear()
+    global _local
+    with _init_lock:
+        _initialised.clear()
+        _local = threading.local()

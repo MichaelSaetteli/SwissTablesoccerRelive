@@ -22,6 +22,39 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 
 ---
 
+## 2027-01-02 — Datenbank: jeder Thread bekommt seine eigene Verbindung
+
+**Operator-Entscheid:** `open_db()` gibt jedem Thread eine eigene Verbindung zu
+`runs.db`. Das Schema bleibt gleich.
+
+**Anlass:** Bisher teilten sich Web-Anfragen, Watcher, Archiv und Auslagerung eine
+einzige Verbindung. Python merkt sich vorbereitete Anweisungen pro Verbindung. Führen
+zwei Threads dieselbe aus, überschreiben sie sich Parameter und Ergebnis. Aufgefallen
+ist es als HTTP 500 (`InterfaceError: bad parameter or other API misuse`). Im
+Belastungstest mit acht Threads kamen auch ohne Fehlermeldung falsche Werte: «pausiert»
+als «nicht pausiert» gelesen, ein neuer Lauf mit der Nummer eines anderen, einzelne
+Läufe doppelt oder gar nicht gespeichert.
+
+**Umsetzung (`db/schema.py`):**
+* Eine Verbindung pro Thread und Datei. Sie wird nie an einen anderen Thread
+  weitergegeben; `sqlite3` lehnt das jetzt mit einem Fehler ab.
+* Ist die Datenbank besetzt, wartet eine Anweisung bis zu 30 s. Ohne WAL (Rückfall,
+  wenn das Laufwerk es nicht kann) dauerte ein Schreiben im Test bis 6,4 s, mehr als
+  die 5 s, die Python sonst wartet.
+* Journal-Modus und Schema werden einmal pro Datei eingerichtet.
+
+**Verworfen:** ein Lock um die gemeinsame Verbindung. Es müsste jede Abfrage samt
+Auslesen umfassen; eine vergessene Stelle brächte den Fehler still zurück.
+
+**Gut zu wissen:** `with conn:` öffnet hier keine Transaktion (`isolation_level=None`),
+jede Anweisung gilt für sich. Darum konnten sich Transaktionen auch nicht vermischen:
+Es gibt keine. Heute steht in jedem solchen Block nur eine Anweisung. Wer mehrere
+zusammen braucht, schreibt ein `BEGIN` dazu.
+
+**Test:** `tests/test_db_threads.py`, scheitert mit der gemeinsamen Verbindung.
+
+---
+
 ## 2027-01-01 — Upload-Box: zuhause direkt zur NAS, sonst über Tailscale
 
 **Operator-Entscheid:** Im Heimnetz schickt die Box die Videos direkt an die NAS,
