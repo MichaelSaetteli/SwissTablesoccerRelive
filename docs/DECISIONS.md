@@ -30,10 +30,12 @@ Befehl — das steht im git-Log oder in GitHub-Issues.
 **Anlass:** Bisher teilten sich Web-Anfragen, Watcher, Archiv und Auslagerung eine
 einzige Verbindung. Python merkt sich vorbereitete Anweisungen pro Verbindung. Führen
 zwei Threads dieselbe aus, überschreiben sie sich Parameter und Ergebnis. Aufgefallen
-ist es als HTTP 500 (`InterfaceError: bad parameter or other API misuse`). Im
-Belastungstest mit acht Threads kamen auch ohne Fehlermeldung falsche Werte: «pausiert»
-als «nicht pausiert» gelesen, ein neuer Lauf mit der Nummer eines anderen, einzelne
-Läufe doppelt oder gar nicht gespeichert.
+ist es als HTTP 500 (`InterfaceError: bad parameter or other API misuse`). Ein
+Belastungstest mit acht Threads zeigte auch falsche Werte ohne Fehlermeldung:
+* Windows, Python 3.13: «pausiert» als «nicht pausiert» gelesen, neue Läufe mit der
+  Nummer eines anderen, einzelne Läufe doppelt oder gar nicht gespeichert.
+* Linux, Python 3.9 und 3.11 (wie im Container): neue Läufe mit der Nummer eines
+  anderen, ohne jede Fehlermeldung. Falsches Lesen trat dort im Test nicht auf.
 
 **Umsetzung (`db/schema.py`):**
 * Eine Verbindung pro Thread und Datei. Sie wird nie an einen anderen Thread
