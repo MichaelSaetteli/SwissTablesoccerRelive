@@ -24,7 +24,7 @@ from upload_box.jobs import JOB_COPYING, JOB_VERIFIED, IngestJob, JobFile
 from upload_box.nas_client import NasClient, NasLink
 from upload_box.reporter import Reporter
 from upload_box.status import StatusBoard, current_round
-from upload_box.uploader import Uploader
+from upload_box.uploader import Uploader, _Held
 from upload_box.web import WebServer, create_app
 from web import box_status
 
@@ -146,8 +146,37 @@ def test_unknown_name_may_go_but_is_reported(box) -> None:
     box.card("SANDISK32")
     look = box.look()
     assert look["cards"][0]["color"] == "green"
-    assert look["headline"]["title"] == "Alle Karten dürfen raus"
+    assert look["headline"]["level"] == "yellow"
+    assert look["headline"]["title"] == "1 Karte nicht hochgeladen"
+    assert "SANDISK32" in look["headline"]["text"]
     assert "SANDISK32: Name unbekannt" in look["notices"][0]
+
+
+def test_finished_only_when_every_card_is_on_the_nas(box) -> None:
+    box.card("ET01", slot="sda1")
+    box.card("E02", slot="sdb1")
+    assert box.title() == ("green", "Alle Karten dürfen raus")  # ET01 is moving
+    box.uploaded("ET01")
+    assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+    box.pull("sda1")
+    box.pull("sdb1")
+    assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+
+
+def test_held_card_asks_for_help_unless_time_solves_it(box) -> None:
+    box.card("ET01")
+    [job] = box.service.store.all()
+    box.uploader._hold(job, _Held("Kein aktives Einzel-Turnier in Relive"))
+    assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+    assert "Kein aktives" in box.look()["notices"][0]
+    # Asking the NAS again every minute must not make the screen flicker.
+    box.uploader._current = job.id
+    assert box.title() == ("yellow", "1 Karte nicht hochgeladen")
+    box.uploader._sent = 1
+    assert box.title() == ("green", "Alle Karten dürfen raus")
+    box.uploader._current = None
+    box.uploader._hold(job, _Held("Die NAS verarbeitet noch", needs_help=False))
+    assert box.title() == ("green", "Alle Karten dürfen raus")
 
 
 def test_empty_card_is_no_problem(box) -> None:

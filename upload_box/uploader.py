@@ -60,9 +60,13 @@ _OCCUPYING = ("uploading", "verified", "released")
 class _Held(Exception):
     """This card cannot go now; try again after *seconds*."""
 
-    def __init__(self, message: str, seconds: float = _HELD_SECONDS) -> None:
+    def __init__(
+        self, message: str, seconds: float = _HELD_SECONDS,
+        *, needs_help: bool = True,
+    ) -> None:
         super().__init__(message)
         self.seconds = seconds
+        self.needs_help = needs_help
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,8 @@ class UploadView:
     message: str
     sent_bytes: int
     total_bytes: int
+    # Held until somebody does something. False if time alone solves it.
+    needs_help: bool = False
 
 
 def upload_uuid(job: IngestJob) -> str:
@@ -112,7 +118,7 @@ class Uploader:
         self._lock = threading.Lock()
         self._current: Optional[str] = None      # job id
         self._sent = 0
-        self._held: Dict[str, str] = {}          # job id -> message
+        self._held: Dict[str, _Held] = {}        # job id -> why
         self._not_before: Dict[str, float] = {}  # job id -> monotonic time
         self._failures: Dict[str, int] = {}      # job id -> in a row
         self._offline_until = 0.0
@@ -172,15 +178,16 @@ class Uploader:
         except UploadPaused:
             pass
         except _Held as exc:
-            self._hold(job, str(exc), exc.seconds)
+            self._hold(job, exc)
         except StorageError as exc:
-            self._hold(job, str(exc), _HELD_SECONDS)
+            self._hold(job, _Held(str(exc)))
         except AuthError as exc:
             self._offline(job, f"Anmeldung an der NAS abgelehnt: {exc}")
         except ApiError as exc:
             if exc.status_code is not None and 400 <= exc.status_code < 500 \
                     and exc.status_code != 401:
-                self._hold(job, f"Von der NAS abgelehnt: {exc}", _REJECTED_SECONDS)
+                self._hold(job, _Held(
+                    f"Von der NAS abgelehnt: {exc}", _REJECTED_SECONDS))
             else:
                 self._offline(job, f"NAS meldet einen Fehler: {exc}")
         except OSError as exc:
@@ -189,18 +196,18 @@ class Uploader:
             self._offline(job, "NAS nicht erreichbar", unreachable=True)
         except Exception as exc:  # noqa: BLE001 - must not stop the others
             logger.exception("%s: unexpected error", job.id)
-            self._hold(
-                job, f"Unerwarteter Fehler: {type(exc).__name__}",
-                _REJECTED_SECONDS)
+            self._hold(job, _Held(
+                f"Unerwarteter Fehler: {type(exc).__name__}",
+                _REJECTED_SECONDS))
         finally:
             with self._lock:
                 self._current = None
 
-    def _hold(self, job: IngestJob, message: str, seconds: float) -> None:
-        if self._held.get(job.id) != message:
-            logger.warning("%s held: %s", job.id, message)
-        self._held[job.id] = message
-        self._not_before[job.id] = self._clock() + seconds
+    def _hold(self, job: IngestJob, why: _Held) -> None:
+        if str(self._held.get(job.id)) != str(why):
+            logger.warning("%s held: %s", job.id, why)
+        self._held[job.id] = why
+        self._not_before[job.id] = self._clock() + why.seconds
 
     def _offline(
         self, job: IngestJob, message: str, *, unreachable: bool = False,
@@ -353,7 +360,8 @@ class Uploader:
         self._recheck(api, result)
         raise _Held(
             "Die NAS verarbeitet diesen Tisch noch: "
-            f"{result.get('error_message') or 'Übergabe abgelehnt'}")
+            f"{result.get('error_message') or 'Übergabe abgelehnt'}",
+            needs_help=False)
 
     def _count(self, sent: int) -> None:
         self._sent += sent
@@ -374,14 +382,20 @@ class Uploader:
             return UploadView(UPLOAD_DONE, "Auf der NAS", total, total)
         if job.needs_assignment:
             return UploadView(
-                UPLOAD_HELD, "Kartenname unbekannt, Zuordnung fehlt", 0, total)
+                UPLOAD_HELD, "Kartenname unbekannt, Zuordnung fehlt", 0, total,
+                needs_help=True)
         if not job.upload_files:
-            return UploadView(UPLOAD_HELD, "Nur alte Aufnahmen", 0, total)
+            return UploadView(
+                UPLOAD_HELD, "Nur alte Aufnahmen", 0, total, needs_help=True)
+        held = self._held.get(job.id)
         with self._lock:
-            if self._current == job.id:
+            # A held card is asked about again every minute. That alone is no
+            # upload, or the screen would flicker.
+            if self._current == job.id and (held is None or self._sent):
                 return UploadView(
                     UPLOAD_RUNNING, "Wird hochgeladen",
                     min(self._sent, total), total)
-        if job.id in self._held:
-            return UploadView(UPLOAD_HELD, self._held[job.id], 0, total)
+        if held is not None:
+            return UploadView(
+                UPLOAD_HELD, str(held), 0, total, needs_help=held.needs_help)
         return UploadView(UPLOAD_QUEUED, "Wartet auf Upload", 0, total)

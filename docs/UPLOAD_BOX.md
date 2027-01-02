@@ -64,7 +64,9 @@ steht unten auf dem Touchscreen). Sie zeigt nur an und braucht keine Anmeldung.
 
 * **Band oben:** ein Satz, was zu tun ist. Was zuerst zutrifft, gewinnt: SSD
   fehlt, Karte neu einstecken, Kopieren läuft, keine Verbindung, Upload läuft,
-  alles fertig, Karten einstecken.
+  Karte nicht hochgeladen, alles fertig, Karten einstecken. «Alles fertig» heisst:
+  Jede Karte dieser Runde ist auf der NAS. Fehlt eine, steht gelb «1 Karte nicht
+  hochgeladen» mit ihrem Namen.
 * **Farbe einer Karte** beantwortet nur «darf sie raus?»: Grün ja, Gelb noch
   nicht, Rot neu einstecken. Eine Karte mit unbekanntem Namen ist deshalb grün,
   sobald sie kopiert ist, und steht zusätzlich unter den Hinweisen.

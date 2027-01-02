@@ -148,9 +148,13 @@ def _uploadable(job: IngestJob) -> bool:
 
 def headline(
     snapshot: Snapshot, cards: Sequence[Card], *,
-    pending: int, round_done: bool, link: Optional[NasLink],
+    pending: int, moving: int, round_done: bool, link: Optional[NasLink],
 ) -> Dict[str, str]:
-    """The one sentence on the screen. The first thing that applies wins."""
+    """The one sentence on the screen. The first thing that applies wins.
+
+    *pending* jobs are not on the NAS yet; *moving* of them get there without
+    anybody's help.
+    """
     if not snapshot.started:
         return _say(IDLE, "Box startet", "Einen Moment bitte.")
     if not snapshot.storage_ok:
@@ -183,13 +187,19 @@ def headline(
                 "auf der Box." if link.unreachable else
                 f"{link.message}. Bitte Michael melden.")
         return _say(RED, "Keine Verbindung zur NAS", text)
-    if pending:
-        left = "1 Karte wird" if pending == 1 else f"{pending} Karten werden"
+    if moving:
+        left = "1 Karte wird" if moving == 1 else f"{moving} Karten werden"
         text = f"Box eingesteckt lassen, {left} noch hochgeladen."
         if present:
             return _say(GREEN, "Alle Karten dürfen raus", text)
         return _say(YELLOW, "Box eingesteckt lassen",
                     f"{left} noch hochgeladen.")
+    stuck = [c for c in cards if c.upload is not None and c.upload.needs_help]
+    if stuck:
+        count = "1 Karte" if len(stuck) == 1 else f"{len(stuck)} Karten"
+        return _say(YELLOW, f"{count} nicht hochgeladen",
+                    "Box eingesteckt lassen und Michael melden: "
+                    f"{', '.join(c.name for c in stuck)}.")
     if round_done:
         return _say(GREEN, "Alles fertig",
                     "Karten und Box dürfen ausgesteckt werden." if present
@@ -257,6 +267,8 @@ class StatusBoard:
         wanted = [j for j in batch if _uploadable(j)]
         pending = [j for j in wanted if j.uploaded_at is None
                    and j.state != JOB_COPYING]
+        views = [self._uploader.view(j) for j in pending] \
+            if self._uploader else []
         progress = self._progress(cards, batch, wanted)
         working = any(c.view.present and c.color == YELLOW for c in cards)
         return {
@@ -266,7 +278,8 @@ class StatusBoard:
             "busy": working or bool(self._uploader and self._uploader.busy),
             "headline": headline(
                 snapshot, cards, link=link,
-                pending=len(pending) if self._uploader else 0,
+                pending=len(views),
+                moving=sum(1 for v in views if v and not v.needs_help),
                 round_done=bool(wanted) and all(
                     j.uploaded_at is not None for j in wanted)),
             "notices": notices(
