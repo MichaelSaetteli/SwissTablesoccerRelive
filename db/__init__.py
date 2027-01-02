@@ -1,8 +1,8 @@
 """SQLite-backed persistence: Tournaments + Run-History + Phase-Timings.
 
 The database lives next to the operator's config files, by default at
-``<VIDEO_PIPELINE_DATA_DIR>/runs.db``. One connection per call (SQLite
-handles that fine for our low-traffic Web-UI). Schema migrations are
+``<VIDEO_PIPELINE_DATA_DIR>/runs.db``. ``open_db`` gives every thread its own
+connection, never pass one on to another thread. Schema migrations are
 idempotent ``CREATE TABLE IF NOT EXISTS`` blocks - no Alembic-style
 versioning needed at this scale.
 """

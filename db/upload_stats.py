@@ -34,7 +34,7 @@ def _tournaments(
         "FROM upload_cards c JOIN tournaments t ON t.id = c.tournament_id "
         "WHERE c.discipline = ? AND c.state = 'released' "
         "ORDER BY c.id", (discipline,),
-    ).fetchall():  # at once: other threads share this connection
+    ):
         entry = found.setdefault(row["tournament_id"], {
             "id": row["tournament_id"], "name": row["name"],
             "started_at": row["created_at"], "tables": {}})
